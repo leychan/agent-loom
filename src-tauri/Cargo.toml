@@ -1,0 +1,55 @@
+[package]
+name = "agent-loom"
+version = "0.1.0"
+description = "Agent Loom：多 AI Coding Agent 规则 / Skills / MCP 配置统一管理工具"
+authors = ["leychan"]
+edition = "2021"
+rust-version = "1.80"
+
+[lib]
+# 库名与二进制名区分开，避免 Windows 上 cargo 的同名冲突问题
+name = "agent_loom_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+# Codex config.toml 无损局部编辑（保留注释、键顺序与其它 section）
+toml_edit = "0.23"
+# 跨平台主目录 / 配置目录解析
+dirs = "6"
+# 统一文本 Diff（同步前预览）
+similar = { version = "2", features = ["unicode"] }
+chrono = { version = "0.4", features = ["serde"] }
+sha2 = "0.10"
+walkdir = "2"
+thiserror = "2"
+# 在目标所在文件系统暂存 Skill，替换前先准备好新版本。
+tempfile = "3"
+# 共用 Tauri 的 HTTP 客户端版本，TLS 使用 rustls，无需系统 OpenSSL。
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls-no-provider", "system-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+base64 = "0.23"
+ring = "0.17"
+shlex = "2"
+tokio = { version = "1", features = ["io-util", "process", "time"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
+tauri-plugin-single-instance = "2"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
