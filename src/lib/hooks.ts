@@ -20,6 +20,6 @@ export function useHub() {
       .then(setHub)
       .catch((e) => toast("error", (e as Error).message));
   }, [refreshKey]);
-  const enabledAgents = useMemo(() => (hub ? AGENTS.filter((a) => hub.agents[a.id]?.enabled !== false) : []), [hub]);
+  const enabledAgents = useMemo(() => (hub ? AGENTS.filter((a) => hub.agents[a.id]?.enabled) : []), [hub]);
   return { hub, enabledAgents };
 }

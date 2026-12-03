@@ -8,7 +8,7 @@
 //! - [`store`]：真源目录 `~/.agent-loom/` 读写
 //! - [`jsonc`]：JSON / JSONC 无损局部编辑器
 //! - [`mcp_formats`]：各 Agent MCP 格式映射（含 Codex TOML 无损编辑）
-//! - [`adapters`]：5 个内置 Agent 适配器（`AgentAdapter` trait）
+//! - [`adapters`]：内置 Agent 适配器（`AgentAdapter` trait）
 //! - [`rules`]：规则合并
 //! - [`skills`]：Skills 扫描 / 导入 / 软链与受管复制
 //! - [`skill_updates`]：远程、Git 与本机 Skill 更新
@@ -28,6 +28,7 @@ pub mod import;
 pub mod jsonc;
 pub mod local_rules;
 pub mod mcp_formats;
+mod cordis;
 pub mod mcp_health;
 pub mod mcp_snippet;
 pub mod model;
@@ -70,6 +71,9 @@ pub fn run() {
             commands::get_hub,
             commands::save_hub,
             commands::set_minimize_to_tray,
+            commands::set_theme_mode,
+            commands::set_language_mode,
+            commands::set_browser_locale,
             commands::take_tray_actions,
             commands::save_profile,
             commands::delete_profile,

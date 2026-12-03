@@ -3,6 +3,7 @@
 use std::sync::Mutex;
 
 use serde::Serialize;
+use crate::model::AppLocale;
 
 #[cfg(desktop)]
 use std::sync::atomic::AtomicBool;
@@ -20,11 +21,17 @@ pub(crate) struct TrayState {
     exiting: AtomicBool,
     // 主窗口的 JS 监听建立前也可能点击托盘，先排队，监听注册后再读取。
     pending: Mutex<Vec<TrayAction>>,
+    browser_locale: Mutex<Option<AppLocale>>,
 }
 
 impl TrayState {
     pub(crate) fn take_actions(&self) -> Vec<TrayAction> {
         std::mem::take(&mut *self.pending.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    pub(crate) fn set_browser_locale(&self, locale: AppLocale) -> bool {
+        let mut browser = self.browser_locale.lock().unwrap_or_else(|e| e.into_inner());
+        browser.replace(locale) != Some(locale)
     }
 }
 
@@ -39,7 +46,7 @@ mod native {
         AppHandle, Emitter, Manager, Window, WindowEvent,
     };
 
-    use crate::{commands::AppState, model::HubConfig, store};
+    use crate::{commands::AppState, model::{AppLocale, HubConfig}, store};
 
     use super::{TrayAction, TrayState};
 
@@ -80,22 +87,34 @@ mod native {
             .collect()
     }
 
+    /// 菜单标签独立于原生事件 ID，便于随语言刷新并离线测试。
+    fn menu_labels(locale: AppLocale) -> [&'static str; 6] {
+        match locale {
+            AppLocale::ZhCn => ["显示主窗口", "隐藏主窗口", "切换场景", "暂无保存的场景", "打开同步预览", "退出 Agent Loom"],
+            AppLocale::En => ["Show Main Window", "Hide Main Window", "Switch Profile", "No Saved Profiles", "Open Sync Preview", "Quit Agent Loom"],
+        }
+    }
+
     fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         let hub = store::load_hub(&app.state::<AppState>().ctx).unwrap_or_default();
-        let scenes = Submenu::new(app, "切换场景", true)?;
+        let tray_state = app.state::<TrayState>();
+        let browser_locale = *tray_state.browser_locale.lock().unwrap_or_else(|e| e.into_inner());
+        let [show_label, hide_label, scenes_label, empty_label, preview_label, exit_label] =
+            menu_labels(hub.language.resolve(browser_locale));
+        let scenes = Submenu::new(app, scenes_label, true)?;
         for item in scene_items(&hub) {
             let item = match item {
-                SceneItem::Empty => MenuItem::new(app, "暂无保存的场景", false, None::<&str>)?,
+                SceneItem::Empty => MenuItem::new(app, empty_label, false, None::<&str>)?,
                 SceneItem::Profile { id, title } => {
                     MenuItem::with_id(app, format!("{PROFILE}{id}"), title, true, None::<&str>)?
                 }
             };
             scenes.append(&item)?;
         }
-        let show = MenuItem::with_id(app, SHOW, "显示主窗口", true, None::<&str>)?;
-        let hide = MenuItem::with_id(app, HIDE, "隐藏主窗口", true, None::<&str>)?;
-        let preview = MenuItem::with_id(app, SYNC, "打开同步预览", true, None::<&str>)?;
-        let exit = MenuItem::with_id(app, EXIT, "退出 Agent Loom", true, None::<&str>)?;
+        let show = MenuItem::with_id(app, SHOW, show_label, true, None::<&str>)?;
+        let hide = MenuItem::with_id(app, HIDE, hide_label, true, None::<&str>)?;
+        let preview = MenuItem::with_id(app, SYNC, preview_label, true, None::<&str>)?;
+        let exit = MenuItem::with_id(app, EXIT, exit_label, true, None::<&str>)?;
         Menu::with_items(
             app,
             &[
@@ -211,11 +230,22 @@ mod native {
     mod tests {
         use crate::model::{HubConfig, ProfilePreset};
 
-        use super::{scene_items, SceneItem};
+        use super::{menu_labels, scene_items, AppLocale, SceneItem};
 
         #[test]
         fn empty_profiles_have_a_placeholder() {
             assert_eq!(scene_items(&HubConfig::default()), [SceneItem::Empty]);
+        }
+
+        #[test]
+        fn tray_menu_labels_are_complete_in_both_languages() {
+            let [show, hide, scenes, empty, preview, exit] = menu_labels(AppLocale::ZhCn);
+            assert_eq!([show, hide, scenes, empty, preview, exit], [
+                "显示主窗口", "隐藏主窗口", "切换场景", "暂无保存的场景", "打开同步预览", "退出 Agent Loom"
+            ]);
+            assert_eq!(menu_labels(AppLocale::En), [
+                "Show Main Window", "Hide Main Window", "Switch Profile", "No Saved Profiles", "Open Sync Preview", "Quit Agent Loom"
+            ]);
         }
 
         #[test]

@@ -1,6 +1,7 @@
 // 应用级上下文：页面导航、全局提示（toast）、打开同步预览、数据刷新信号。
 
 import { createContext, useContext } from "react";
+import type { ThemeMode } from "./types";
 
 export type PageId = "dashboard" | "rules" | "skills" | "mcp" | "import" | "settings";
 export type ImportBackupTab = "import" | "backup" | "webdav";
@@ -21,6 +22,9 @@ export interface AppCtx {
   openSync: () => void;
   switchProfile: (id: string) => Promise<boolean>;
   switchingProfile: boolean;
+  theme: ThemeMode;
+  savingTheme: boolean;
+  setTheme: (theme: ThemeMode) => Promise<void>;
   toast: (kind: Toast["kind"], text: string) => void;
   /** 任何写操作完成后递增，页面据此重新加载数据 */
   refreshKey: number;
@@ -31,6 +35,6 @@ export const AppContext = createContext<AppCtx | null>(null);
 
 export function useApp(): AppCtx {
   const c = useContext(AppContext);
-  if (!c) throw new Error("useApp 必须在 AppContext.Provider 内使用");
+  if (!c) throw new Error("useApp must be called inside AppContext.Provider");
   return c;
 }

@@ -114,7 +114,14 @@ pub fn remove_path(text: &str, path: &[&str]) -> Result<String, String> {
         } else if idx > 0 {
             // 最后一个成员：连同前一个成员后的逗号一起删除
             let prev = &members[idx - 1];
-            (prev.comma.unwrap_or(prev.value_end), m.value_end)
+            let comma = prev.comma.unwrap_or(prev.value_end);
+            let gap = &text[comma + 1..m.key_start];
+            // 若逗号之后有注释（如前一字段的行尾注释），删除键时保留它。
+            if !gap.trim().is_empty() {
+                let retained = gap.trim_end_matches([' ', '\t']);
+                return validate(splice(text, comma, m.value_end, retained));
+            }
+            (comma, m.value_end)
         } else {
             // 唯一成员
             let s = line_start_if_blank_before(text, m.key_start);

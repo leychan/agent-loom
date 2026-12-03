@@ -103,6 +103,14 @@ fn remove_with_trailing_comma_jsonc() {
 }
 
 #[test]
+fn removing_last_field_preserves_the_previous_fields_comment() {
+    let source = "{\n  \"disabled\": true, // 本机设置\n  \"url\": \"https://test.invalid/mcp\"\n}";
+    let updated = remove_path(source, &["url"]).unwrap();
+    assert_eq!(parse(&updated).unwrap(), json!({"disabled": true}));
+    assert!(updated.contains("\"disabled\": true // 本机设置"));
+}
+
+#[test]
 fn claude_json_other_top_level_fields_preserved_byte_for_byte() {
     // 模拟 ~/.claude.json：大量其他顶层字段
     let src = r#"{

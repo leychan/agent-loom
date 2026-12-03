@@ -1,4 +1,4 @@
-// Skills 技能库页：总库列表 + 5 列 Agent 矩阵开关 + 搜索 / 按列全选 / 从文件夹导入。
+// Skills 技能库页：总库列表 + Agent 矩阵开关 + 搜索 / 按列全选 / 从文件夹导入。
 
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
@@ -7,7 +7,8 @@ import { api, fmtTime } from "../lib/api";
 import { useApp } from "../lib/app-context";
 import { useHub } from "../lib/hooks";
 import { AGENTS, type AgentId, type SkillInfo, type SkillUpdateApplyResult, type SkillUpdateItem, type SkillUpdateStatus, type SkillUpdatesReport } from "../lib/types";
-import { Badge, Button, Card, Empty, Loading, Modal, PageHeader } from "../components/ui";
+import { agentColors, Badge, Button, Empty, Loading, MatrixCard, Modal, PageHeader } from "../components/ui";
+import { useI18n } from "../lib/i18n";
 import { SkillDetailDrawer, SkillLinkDialog } from "../components/SkillLibraryDialogs";
 
 function groupSkills(skills: SkillInfo[]) {
@@ -45,26 +46,28 @@ const updateStatusLabels: Record<SkillUpdateStatus, { text: string; tone: "green
 const canUpdateSkill = (status: SkillUpdateStatus) => status === "update_available" || status === "local_newer";
 
 function SkillUpdateDetails({ item }: { item: SkillUpdateItem }) {
+  const { t, diagnostic } = useI18n();
   const status = updateStatusLabels[item.status];
   const agent = AGENTS.find((a) => a.id === item.source.agent);
   const { added, modified, removed, commits } = item.changes;
   return (
-    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
       <span title={item.source.path ?? item.source.source_url ?? undefined}>
-        <Badge tone="blue">{agent ? `${item.source.label} · ${agent.short}` : item.source.label}</Badge>
+        <Badge tone="blue">{agent ? `${diagnostic(item.source.label)} · ${agent.short}` : diagnostic(item.source.label)}</Badge>
       </span>
-      <Badge tone={status.tone}>{status.text}</Badge>
+      <Badge tone={status.tone}>{t(status.text)}</Badge>
       {canUpdateSkill(item.status) && (
-        <span title={commits ? undefined : `新增 ${added}、修改 ${modified}、删除 ${removed}`}>
-          {commits ? `落后上游 ${commits} 次提交` : `${added + modified + removed} 个文件有变化`}
+        <span title={commits ? undefined : t("新增 {0}、修改 {1}、删除 {2}", added, modified, removed)}>
+          {commits ? t("落后上游 {0} 次提交", commits) : t("{0} 个文件有变化", added + modified + removed)}
         </span>
       )}
-      {item.error && <span className="break-words text-rose-700">{item.error}</span>}
+      {item.error && <span className="break-words text-rose-700 dark:text-rose-300">{diagnostic(item.error)}</span>}
     </div>
   );
 }
 
 export default function SkillsPage() {
+  const { t, diagnostic, locale } = useI18n();
   const { toast, refreshKey, refresh, openSync, navigate } = useApp();
   const [skills, setSkills] = useState<SkillInfo[] | null>(null);
   const [q, setQ] = useState("");
@@ -131,9 +134,9 @@ export default function SkillsPage() {
       const result = await api.updateSkills(names);
       setUpdateResult(result);
       if (result.updated.length > 0) {
-        toast("success", `已更新 ${result.updated.length} 个 Skill，备份编号 ${result.backup_id}`);
+        toast("success", t("已更新 {0} 个 Skill，备份编号 {1}", result.updated.length, result.backup_id));
       } else if (result.failed.length > 0) {
-        toast("error", `${result.failed.length} 个 Skill 更新失败`);
+        toast("error", t("{0} 个 Skill 更新失败", result.failed.length));
       }
       // 更新命令会重新核对来源，已被外部更新到最新的 Skill 也从候选中移除。
       const failed = new Set(result.failed.map((item) => item.name));
@@ -184,7 +187,7 @@ export default function SkillsPage() {
 
   const chooseFolder = async () => {
     try {
-      const dir = await openDialog({ directory: true, multiple: false, title: "选择包含 SKILL.md 的 Skill 文件夹" });
+      const dir = await openDialog({ directory: true, multiple: false, title: t("选择包含 SKILL.md 的 Skill 文件夹") });
       if (!dir || Array.isArray(dir)) return;
       setOverwrite(false);
       setImportError(null);
@@ -202,7 +205,7 @@ export default function SkillsPage() {
       const name = await api.importSkill(importDir, overwrite);
       setUpdateReport((previous) => previous && ({ ...previous, skills: previous.skills.filter((item) => item.name !== name) }));
       setImportDir(null);
-      toast("success", `已导入 Skill：${name}`);
+      toast("success", t("已导入 Skill：{0}", name));
       refresh();
     } catch (e) {
       setImportError((e as Error).message);
@@ -214,10 +217,10 @@ export default function SkillsPage() {
   const closeImport = () => { if (!importing) setImportDir(null); };
 
   const remove = async (s: SkillInfo) => {
-    if (!window.confirm(`确定从总库删除 Skill「${s.name}」吗？\n删除前会自动备份；已分发的软链接会在下次同步时清理。`)) return;
+    if (!window.confirm(t("确定从总库删除 Skill「{0}」吗？\n删除前会自动备份；已分发的软链接会在下次同步时清理。", s.name))) return;
     try {
       const id = await api.deleteSkill(s.name);
-      toast("success", `已删除，备份 ID：${id}`);
+      toast("success", t("已删除，备份 ID：{0}", id));
       refresh();
     } catch (e) {
       toast("error", (e as Error).message);
@@ -227,61 +230,61 @@ export default function SkillsPage() {
   return (
     <div>
       <PageHeader
-        title="Skills 技能库"
-        desc={<>总库目录下每个子目录是一个 Skill。勾选矩阵决定分发给哪些 Agent，同步时按单个 Skill 建软链（或受管复制）。</>}
+        title={t("Skills 技能库")}
+        desc={<>{t("总库目录下每个子目录是一个 Skill。勾选矩阵决定分发给哪些 Agent，同步时按单个 Skill 建软链（或受管复制）。")}</>}
         actions={
           <>
             <Button onClick={chooseFolder}>
-              <FolderPlus className="h-4 w-4" /> 从文件夹导入
+              <FolderPlus className="h-4 w-4" /> {t("从文件夹导入")}
             </Button>
             <Button onClick={() => setLinkOpen(true)} disabled={updating}>
-              <Link2 className="h-4 w-4" /> 从链接安装
+              <Link2 className="h-4 w-4" /> {t("从链接安装")}
             </Button>
             <Button variant="primary" onClick={openSync}>
-              预览并同步
+              {t("预览并同步")}
             </Button>
           </>
         }
       />
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <Button onClick={checkUpdates} loading={checking} disabled={updating || !skills?.length}>
-          {!checking && <RefreshCw className="h-4 w-4" />} 检查更新
+          {!checking && <RefreshCw className="h-4 w-4" />} {t("检查更新")}
         </Button>
         <Button
           variant="primary"
           loading={updating}
           disabled={checking || available.length === 0}
           onClick={() => {
-            if (window.confirm(`确定更新 ${available.length} 个 Skill？旧版会自动备份。`)) applyUpdates(available);
+            if (window.confirm(t("确定更新 {0} 个 Skill？旧版会自动备份。", available.length))) applyUpdates(available);
           }}
         >
-          {!updating && <Download className="h-4 w-4" />} 一键更新全部（{available.length}）
+          {!updating && <Download className="h-4 w-4" />} {t("一键更新全部（{0}）", available.length)}
         </Button>
         {updateReport && (
-          <p className="text-xs text-slate-600" role="status" title={`检查时间 ${fmtTime(updateReport.checked_at)}`}>
-            已检查 {checked.length} 个技能 · {available.length} 个可更新 · {countStatus("up_to_date")} 个最新 · {countStatus("local_only")} 个本地技能
-            {countStatus("error") > 0 && ` · ${countStatus("error")} 个检查失败`}
+          <p className="text-xs text-slate-600 dark:text-slate-300" role="status" title={t("检查时间 {0}", fmtTime(updateReport.checked_at, locale))}>
+            {t("已检查")} {checked.length} {t("个技能 ·")} {available.length} {t("个可更新 ·")} {countStatus("up_to_date")} {t("个最新 ·")} {countStatus("local_only")} {t("个本地技能")}
+            {countStatus("error") > 0 && t(" · {0} 个检查失败", countStatus("error"))}
           </p>
         )}
       </div>
       {updateResult && (
-        <div role="status" className="mb-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
+        <div role="status" className="mb-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-2 text-sm text-slate-700 dark:text-slate-200">
           <div className="flex flex-wrap items-center gap-2">
             <span>{updateResult.updated.length || updateResult.failed.length
-              ? `已更新 ${updateResult.updated.length} 个 Skill · ${updateResult.failed.length} 个失败`
-              : "所选 Skill 已是最新"}</span>
+              ? t("已更新 {0} 个 Skill · {1} 个失败", updateResult.updated.length, updateResult.failed.length)
+              : t("所选 Skill 已是最新")}</span>
             {updateResult.backup_id && (
               <>
-                <span>备份编号 <code>{updateResult.backup_id}</code></span>
-                <Button size="sm" onClick={() => navigate("import", { importTab: "backup" })}>查看备份与回滚</Button>
+                <span>{t("备份编号")} <code>{updateResult.backup_id}</code></span>
+                <Button size="sm" onClick={() => navigate("import", { importTab: "backup" })}>{t("查看备份与回滚")}</Button>
               </>
             )}
-            {updateResult.needs_sync && <Button size="sm" onClick={openSync}>预览并同步</Button>}
+            {updateResult.needs_sync && <Button size="sm" onClick={openSync}>{t("预览并同步")}</Button>}
           </div>
-          {updateResult.needs_sync && <p className="mt-1 text-xs text-slate-500">部分 Agent 需要同步此更新。</p>}
+          {updateResult.needs_sync && <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t("部分 Agent 需要同步此更新。")}</p>}
           {updateResult.failed.length > 0 && (
-            <ul className="mt-1 space-y-0.5 text-xs text-rose-700">
-              {updateResult.failed.map(({ name, error }) => <li key={name}>{name}：{error}</li>)}
+            <ul className="mt-1 space-y-0.5 text-xs text-rose-700 dark:text-rose-300">
+              {updateResult.failed.map(({ name, error }) => <li key={name}>{name}: {diagnostic(error)}</li>)}
             </ul>
           )}
         </div>
@@ -290,44 +293,44 @@ export default function SkillsPage() {
         <div className="relative w-80">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
           <input
-            className="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-sm focus:border-indigo-500 focus:outline-none"
-            placeholder="搜索名称或描述…"
+            className="w-full rounded-lg border border-slate-300 dark:border-slate-600 py-2 pl-9 pr-3 text-sm focus:border-indigo-500 focus:outline-none"
+            placeholder={t("搜索名称或描述…")}
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />
         </div>
         {groups.length > 0 && (
           <div className="flex shrink-0 gap-1">
-            <Button size="sm" variant="ghost" onClick={() => setCollapsed(new Set())}>全部展开</Button>
-            <Button size="sm" variant="ghost" onClick={() => setCollapsed(new Set(groups.map(([prefix]) => prefix)))}>全部折叠</Button>
+            <Button size="sm" variant="ghost" onClick={() => setCollapsed(new Set())}>{t("全部展开")}</Button>
+            <Button size="sm" variant="ghost" onClick={() => setCollapsed(new Set(groups.map(([prefix]) => prefix)))}>{t("全部折叠")}</Button>
           </div>
         )}
-        {enabledAgents.length < 5 && (
-          <span className="text-xs text-slate-400">已停用的 Agent 不显示在矩阵中（可在「设置」页启用）</span>
+        {enabledAgents.length < AGENTS.length && (
+          <span className="text-xs text-slate-400">{t("已停用的 Agent 不显示在矩阵中（可在「设置」页启用）")}</span>
         )}
         {skills && (
           <span className="ml-auto text-sm text-slate-400">
-            共 {skills.length} 个{q && `，筛选出 ${filtered.length} 个`}
+            {t("共")} {skills.length} {t("个")}{q && t("，筛选出 {0} 个", filtered.length)}
           </span>
         )}
       </div>
 
       {!skills && <Loading />}
-      {skills && skills.length === 0 && <Empty>总库中还没有 Skill。可以「从文件夹导入」，或在「导入与备份」页扫描本机已有的 Skills。</Empty>}
+      {skills && skills.length === 0 && <Empty>{t("总库中还没有 Skill。可以「从文件夹导入」，或在「导入与备份」页扫描本机已有的 Skills。")}</Empty>}
       {skills && skills.length > 0 && (
-        <Card className="overflow-hidden">
+        <MatrixCard label={t("Skills 分发矩阵")}>
           <table className="w-full text-sm">
-            <thead className="bg-slate-50 text-xs text-slate-500">
+            <thead className="bg-slate-50 dark:bg-slate-800/70 text-xs text-slate-500 dark:text-slate-400">
               <tr>
-                <th className="px-4 py-2.5 text-left font-medium">Skill</th>
+                <th scope="col" className="min-w-64 px-4 py-2.5 text-left font-medium">Skill</th>
                 {enabledAgents.map((a) => {
                   const allOn = filtered.length > 0 && filtered.every((s) => s.agents.includes(a.id));
                   return (
-                    <th key={a.id} className="w-24 px-2 py-2.5 text-center font-medium">
+                    <th key={a.id} scope="col" className="w-24 min-w-24 whitespace-nowrap px-2 py-2.5 text-center font-medium">
                       <div className="flex flex-col items-center gap-1">
-                        <span style={{ color: a.color }}>{a.short}</span>
-                        <button className="text-[11px] text-indigo-600 hover:underline" onClick={() => toggleColumn(a.id)}>
-                          {allOn ? "取消全部" : "全选"}
+                        <span className="agent-accent" style={agentColors(a)}>{a.short}</span>
+                        <button className="text-[11px] text-indigo-600 dark:text-indigo-300 hover:underline" onClick={() => toggleColumn(a.id)}>
+                          {allOn ? t("取消全部") : t("全选")}
                         </button>
                       </div>
                     </th>
@@ -336,15 +339,15 @@ export default function SkillsPage() {
                 <th className="w-12" />
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {visibleGroups.map(([prefix, rows]) => {
-                const title = prefix ? prefix + "-*" : "其他技能";
+                const title = prefix ? prefix + "-*" : t("其他技能");
                 const expanded = !collapsed.has(prefix);
                 return (
                   <Fragment key={prefix}>
-                    <tr className="bg-slate-100/80">
+                    <tr className="bg-slate-100/80 dark:bg-slate-800/90">
                       <th scope="row" className="px-4 py-2 text-left">
-                        <button type="button" aria-expanded={expanded} className="flex items-center gap-1.5 text-sm font-semibold text-slate-700"
+                        <button type="button" aria-expanded={expanded} className="flex items-center gap-1.5 text-sm font-semibold text-slate-700 dark:text-slate-200"
                           onClick={() => setCollapsed((previous) => {
                             const next = new Set(previous);
                             if (next.has(prefix)) next.delete(prefix);
@@ -352,14 +355,14 @@ export default function SkillsPage() {
                             return next;
                           })}>
                           {expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-                          {title} <span className="ml-1 text-xs text-slate-500">({rows.length})</span>
+                          {title} <span className="ml-1 text-xs text-slate-500 dark:text-slate-400">({rows.length})</span>
                         </button>
                       </th>
                       {enabledAgents.map((agent) => {
                         const on = rows.filter((skill) => skill.agents.includes(agent.id)).length;
                         return <td key={agent.id} className="text-center">
                           <GroupCheckbox checked={on === rows.length} mixed={on > 0 && on < rows.length}
-                            label={title + " · " + agent.name + " 整组选中"} onChange={() => toggleColumn(agent.id, rows)} />
+                            label={title + " · " + agent.name + t(" 整组选中")} onChange={() => toggleColumn(agent.id, rows)} />
                         </td>;
                       })}
                       <td />
@@ -367,23 +370,23 @@ export default function SkillsPage() {
                     {expanded && rows.filter((skill) => filteredNames.has(skill.name)).map((s) => {
                       const update = checkedSkills.get(s.name);
                       return (
-                        <tr key={s.name} className="hover:bg-slate-50/60">
+                        <tr key={s.name} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/60">
                           <td className="px-4 py-2.5">
                             <div className="flex items-center gap-2">
                               <button type="button" onClick={() => setDrawer(s.name)}
-                                className="font-mono font-medium text-indigo-700 hover:underline">{s.name}</button>
+                                className="font-mono font-medium text-indigo-700 dark:text-indigo-300 hover:underline">{s.name}</button>
                               {s.title && s.title !== s.name && <span className="text-xs text-slate-400">({s.title})</span>}
                               {!s.has_skill_md && (
-                                <span className="inline-flex items-center gap-0.5 text-xs text-amber-600">
-                                  <AlertTriangle className="h-3 w-3" /> 缺少 SKILL.md
+                                <span className="inline-flex items-center gap-0.5 text-xs text-amber-600 dark:text-amber-300">
+                                  <AlertTriangle className="h-3 w-3" /> {t("缺少 SKILL.md")}
                                 </span>
                               )}
                             </div>
-                            <div className="mt-0.5 line-clamp-2 text-xs text-slate-500" title={s.description ?? ""}>
-                              {s.description || "（无描述）"}
+                            <div className="mt-0.5 line-clamp-2 text-xs text-slate-500 dark:text-slate-400" title={s.description ?? ""}>
+                              {s.description || t("（无描述）")}
                             </div>
                             {update && <SkillUpdateDetails item={update} />}
-                            <div className="mt-0.5 text-[11px] text-slate-400">修改于 {fmtTime(s.modified)}</div>
+                            <div className="mt-0.5 text-[11px] text-slate-400">{t("修改于")} {fmtTime(s.modified, locale)}</div>
                           </td>
                           {enabledAgents.map((a) => (
                             <td key={a.id} className="text-center">
@@ -398,9 +401,9 @@ export default function SkillsPage() {
                           <td className="pr-3 text-right">
                             <div className="flex items-center justify-end gap-1 whitespace-nowrap">
                               {update && canUpdateSkill(update.status) && (
-                                <Button size="sm" onClick={() => applyUpdates([s.name])} disabled={checking || updating}>更新</Button>
+                                <Button size="sm" onClick={() => applyUpdates([s.name])} disabled={checking || updating}>{t("更新")}</Button>
                               )}
-                              <button className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600" title="从总库删除" onClick={() => remove(s)} disabled={updating}>
+                              <button className="rounded p-1 text-slate-400 hover:bg-rose-50 dark:hover:bg-rose-950/55 hover:text-rose-600 dark:hover:text-rose-300" title={t("从总库删除")} onClick={() => remove(s)} disabled={updating}>
                                 <Trash2 className="h-4 w-4" />
                               </button>
                             </div>
@@ -413,7 +416,7 @@ export default function SkillsPage() {
               })}
             </tbody>
           </table>
-        </Card>
+        </MatrixCard>
       )}
       {drawer && <SkillDetailDrawer key={drawer} name={drawer} onClose={() => setDrawer(null)} />}
       {linkOpen && <SkillLinkDialog onClose={() => setLinkOpen(false)} onInstall={(result) => {
@@ -424,17 +427,17 @@ export default function SkillsPage() {
       <Modal
         open={importDir !== null}
         onClose={closeImport}
-        title="从文件夹导入 Skill"
+        title={t("从文件夹导入 Skill")}
         width="max-w-lg"
         footer={
           <>
-            <Button onClick={closeImport} disabled={importing}>取消</Button>
-            <Button variant="primary" onClick={importFolder} loading={importing}>导入</Button>
+            <Button onClick={closeImport} disabled={importing}>{t("取消")}</Button>
+            <Button variant="primary" onClick={importFolder} loading={importing}>{t("导入")}</Button>
           </>
         }
       >
-        <div className="mb-4 break-all font-mono text-sm text-slate-600">{importDir}</div>
-        <label className="flex items-center gap-2 text-sm text-slate-700">
+        <div className="mb-4 break-all font-mono text-sm text-slate-600 dark:text-slate-300">{importDir}</div>
+        <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
           <input
             type="checkbox"
             className="h-4 w-4 shrink-0 accent-indigo-600"
@@ -445,9 +448,9 @@ export default function SkillsPage() {
               setImportError(null);
             }}
           />
-          覆盖已有同名 Skill（覆盖前会自动备份旧版）
+          {t("覆盖已有同名 Skill（覆盖前会自动备份旧版）")}
         </label>
-        {importError && <div className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{importError}</div>}
+        {importError && <div className="mt-3 rounded-lg bg-rose-50 dark:bg-rose-950/55 p-3 text-sm text-rose-700 dark:text-rose-300">{diagnostic(importError)}</div>}
       </Modal>
     </div>
   );

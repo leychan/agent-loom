@@ -1,4 +1,4 @@
-// MCP 服务管理页：服务列表 + 5 列 Agent 矩阵；编辑弹窗支持「表单」与「原始 JSON」两种模式，
+// MCP 服务管理页：服务列表 + Agent 矩阵；编辑弹窗支持「表单」与「原始 JSON」两种模式，
 // env / headers 的值默认掩码显示。
 
 import { useEffect, useState } from "react";
@@ -9,7 +9,8 @@ import { useHub } from "../lib/hooks";
 import { AGENTS, type AgentId, type McpCatalog, type McpEntry, type McpHealth, type McpTransport } from "../lib/types";
 
 type AgentMeta = (typeof AGENTS)[number];
-import { Badge, Button, Card, Empty, Loading, Modal, PageHeader } from "../components/ui";
+import { agentColors, Badge, Button, Empty, Loading, MatrixCard, Modal, PageHeader } from "../components/ui";
+import { useI18n } from "../lib/i18n";
 import { McpHealthDetails, McpPasteDialog } from "../components/McpDiagnostics";
 
 /** 只保留当前传输形态需要的字段，避免把 stdio 的 command 带进 http 配置 */
@@ -34,6 +35,7 @@ function summary(e: McpEntry) {
 
 /** 键值对编辑器（env / headers），值默认掩码 */
 function KeyValueEditor({ value, onChange, keyPlaceholder }: { value: Record<string, string>; onChange: (v: Record<string, string>) => void; keyPlaceholder: string }) {
+  const { t } = useI18n();
   const [rows, setRows] = useState<[string, string][]>(Object.entries(value));
   const [shown, setShown] = useState<Record<number, boolean>>({});
   const push = (next: [string, string][]) => {
@@ -45,29 +47,29 @@ function KeyValueEditor({ value, onChange, keyPlaceholder }: { value: Record<str
       {rows.map(([k, v], i) => (
         <div key={i} className="flex items-center gap-2">
           <input
-            className="w-1/3 rounded-md border border-slate-300 px-2 py-1.5 font-mono text-xs"
+            className="w-1/3 rounded-md border border-slate-300 dark:border-slate-600 px-2 py-1.5 font-mono text-xs"
             placeholder={keyPlaceholder}
             value={k}
             onChange={(e) => push(rows.map((r, j) => (j === i ? [e.target.value, r[1]] : r)))}
           />
           <input
-            className="flex-1 rounded-md border border-slate-300 px-2 py-1.5 font-mono text-xs"
+            className="flex-1 rounded-md border border-slate-300 dark:border-slate-600 px-2 py-1.5 font-mono text-xs"
             type={shown[i] ? "text" : "password"}
-            placeholder="值"
+            placeholder={t("值")}
             value={v}
             autoComplete="off"
             onChange={(e) => push(rows.map((r, j) => (j === i ? [r[0], e.target.value] : r)))}
           />
-          <button className="rounded p-1 text-slate-400 hover:text-slate-600" title={shown[i] ? "隐藏" : "显示"} onClick={() => setShown({ ...shown, [i]: !shown[i] })}>
+          <button className="rounded p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300" title={shown[i] ? t("隐藏") : t("显示")} onClick={() => setShown({ ...shown, [i]: !shown[i] })}>
             {shown[i] ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
           </button>
-          <button className="rounded p-1 text-slate-400 hover:text-rose-600" onClick={() => push(rows.filter((_, j) => j !== i))}>
+          <button className="rounded p-1 text-slate-400 hover:text-rose-600 dark:hover:text-rose-300" onClick={() => push(rows.filter((_, j) => j !== i))}>
             <Trash2 className="h-4 w-4" />
           </button>
         </div>
       ))}
-      <button className="text-xs text-indigo-600 hover:underline" onClick={() => push([...rows, ["", ""]])}>
-        + 添加一项
+      <button className="text-xs text-indigo-600 dark:text-indigo-300 hover:underline" onClick={() => push([...rows, ["", ""]])}>
+        {t("+ 添加一项")}
       </button>
     </div>
   );
@@ -88,6 +90,7 @@ function EditDialog({
   onClose: () => void;
   onSave: (oldName: string | null, name: string, entry: McpEntry) => void;
 }) {
+  const { t } = useI18n();
   const isNew = !initial?.name;
   const [name, setName] = useState(initial?.name ?? "");
   const [entry, setEntry] = useState<McpEntry>(initial?.entry ?? { transport: "stdio", command: "", args: [], agents: agents.map((a) => a.id) });
@@ -97,9 +100,9 @@ function EditDialog({
   // 表单重新挂载用的 key（从 JSON 切回表单时刷新 KV 编辑器）
   const [formKey, setFormKey] = useState(0);
 
-  const switchTab = (t: "form" | "json") => {
-    if (t === tab) return;
-    if (t === "json") {
+  const switchTab = (mode: "form" | "json") => {
+    if (mode === tab) return;
+    if (mode === "json") {
       const { agents: _agents, ...server } = normalizeEntry(entry);
       setJson(JSON.stringify(server, null, 2));
       setJsonErr(null);
@@ -111,7 +114,7 @@ function EditDialog({
         setFormKey((k) => k + 1);
         setTab("form");
       } catch (e) {
-        setJsonErr(`JSON 格式错误：${(e as Error).message}`);
+        setJsonErr(t("JSON 格式错误：{0}", (e as Error).message));
       }
     }
   };
@@ -123,45 +126,45 @@ function EditDialog({
         const parsed = JSON.parse(json);
         final = { ...parsed, transport: parsed.transport ?? "stdio", agents: entry.agents };
       } catch (e) {
-        setJsonErr(`JSON 格式错误：${(e as Error).message}`);
+        setJsonErr(t("JSON 格式错误：{0}", (e as Error).message));
         return;
       }
     }
     const n = name.trim();
-    if (!n) return alert("请填写服务名称");
-    if (n !== initial?.name && existingNames.includes(n)) return alert(`已存在同名服务：${n}`);
+    if (!n) return alert(t("请填写服务名称"));
+    if (n !== initial?.name && existingNames.includes(n)) return alert(t("已存在同名服务：{0}", n));
     final = normalizeEntry(final);
-    if (final.transport === "stdio" && !final.command) return alert("stdio 服务需要填写 command");
-    if (final.transport !== "stdio" && !final.url) return alert("http / sse 服务需要填写 url");
+    if (final.transport === "stdio" && !final.command) return alert(t("stdio 服务需要填写 command"));
+    if (final.transport !== "stdio" && !final.url) return alert(t("http / sse 服务需要填写 url"));
     onSave(initial?.name || null, n, final);
   };
 
-  const input = "w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono focus:border-indigo-500 focus:outline-none";
+  const input = "w-full rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm font-mono focus:border-indigo-500 focus:outline-none";
 
   return (
     <Modal
       open
       onClose={onClose}
-      title={isNew ? "新增 MCP 服务" : `编辑 MCP 服务：${initial?.name}`}
+      title={isNew ? t("新增 MCP 服务") : t("编辑 MCP 服务：{0}", initial?.name)}
       width="max-w-2xl"
       footer={
         <>
-          <Button onClick={onClose}>取消</Button>
+          <Button onClick={onClose}>{t("取消")}</Button>
           <Button variant="primary" onClick={submit}>
-            确定
+            {t("确定")}
           </Button>
         </>
       }
     >
       <div className="space-y-4">
         <label className="block">
-          <div className="mb-1 text-sm font-medium text-slate-700">服务名称</div>
-          <input className={input} value={name} onChange={(e) => setName(e.target.value)} placeholder="例如 codegraph" />
+          <div className="mb-1 text-sm font-medium text-slate-700 dark:text-slate-200">{t("服务名称")}</div>
+          <input className={input} value={name} onChange={(e) => setName(e.target.value)} placeholder={t("例如 codegraph")} />
         </label>
-        <div className="flex gap-1 rounded-lg bg-slate-100 p-1 text-sm">
-          {(["form", "json"] as const).map((t) => (
-            <button key={t} onClick={() => switchTab(t)} className={`flex-1 rounded-md py-1.5 ${tab === t ? "bg-white font-medium shadow" : "text-slate-500"}`}>
-              {t === "form" ? "表单编辑" : "原始 JSON"}
+        <div className="flex gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 p-1 text-sm">
+          {(["form", "json"] as const).map((mode) => (
+            <button key={mode} onClick={() => switchTab(mode)} className={`flex-1 rounded-md py-1.5 ${tab === mode ? "bg-white dark:bg-slate-900 font-medium shadow" : "text-slate-500 dark:text-slate-400"}`}>
+              {mode === "form" ? t("表单编辑") : t("原始 JSON")}
             </button>
           ))}
         </div>
@@ -169,12 +172,12 @@ function EditDialog({
         {tab === "form" ? (
           <div key={formKey} className="space-y-4">
             <div>
-              <div className="mb-1 text-sm font-medium text-slate-700">传输形态</div>
+              <div className="mb-1 text-sm font-medium text-slate-700 dark:text-slate-200">{t("传输形态")}</div>
               <div className="flex gap-2">
-                {(["stdio", "http", "sse"] as McpTransport[]).map((t) => (
-                  <label key={t} className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm ${entry.transport === t ? "border-indigo-500 bg-indigo-50 text-indigo-700" : "border-slate-300"}`}>
-                    <input type="radio" className="hidden" checked={entry.transport === t} onChange={() => setEntry({ ...entry, transport: t })} />
-                    {t === "stdio" ? "stdio（本地进程）" : t === "http" ? "http（Streamable）" : "sse"}
+                {(["stdio", "http", "sse"] as McpTransport[]).map((transport) => (
+                  <label key={transport} className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm ${entry.transport === transport ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300" : "border-slate-300 dark:border-slate-600"}`}>
+                    <input type="radio" className="hidden" checked={entry.transport === transport} onChange={() => setEntry({ ...entry, transport })} />
+                    {transport === "stdio" ? t("stdio（本地进程）") : transport === "http" ? "http (Streamable)" : "sse"}
                   </label>
                 ))}
               </div>
@@ -182,11 +185,11 @@ function EditDialog({
             {entry.transport === "stdio" ? (
               <>
                 <label className="block">
-                  <div className="mb-1 text-sm font-medium text-slate-700">command</div>
+                  <div className="mb-1 text-sm font-medium text-slate-700 dark:text-slate-200">command</div>
                   <input className={input} value={entry.command ?? ""} onChange={(e) => setEntry({ ...entry, command: e.target.value })} placeholder="npx" />
                 </label>
                 <label className="block">
-                  <div className="mb-1 text-sm font-medium text-slate-700">args（每行一个参数）</div>
+                  <div className="mb-1 text-sm font-medium text-slate-700 dark:text-slate-200">{t("args（每行一个参数）")}</div>
                   <textarea
                     className={`${input} h-24`}
                     value={(entry.args ?? []).join("\n")}
@@ -195,19 +198,19 @@ function EditDialog({
                   />
                 </label>
                 <div>
-                  <div className="mb-1 text-sm font-medium text-slate-700">env（值默认隐藏）</div>
-                  <KeyValueEditor value={entry.env ?? {}} onChange={(env) => setEntry({ ...entry, env })} keyPlaceholder="变量名" />
+                  <div className="mb-1 text-sm font-medium text-slate-700 dark:text-slate-200">{t("env（值默认隐藏）")}</div>
+                  <KeyValueEditor value={entry.env ?? {}} onChange={(env) => setEntry({ ...entry, env })} keyPlaceholder={t("变量名")} />
                 </div>
               </>
             ) : (
               <>
                 <label className="block">
-                  <div className="mb-1 text-sm font-medium text-slate-700">url</div>
+                  <div className="mb-1 text-sm font-medium text-slate-700 dark:text-slate-200">url</div>
                   <input className={input} value={entry.url ?? ""} onChange={(e) => setEntry({ ...entry, url: e.target.value })} placeholder="https://example.com/mcp" />
                 </label>
                 <div>
-                  <div className="mb-1 text-sm font-medium text-slate-700">headers（值默认隐藏）</div>
-                  <KeyValueEditor value={entry.headers ?? {}} onChange={(headers) => setEntry({ ...entry, headers })} keyPlaceholder="Header 名" />
+                  <div className="mb-1 text-sm font-medium text-slate-700 dark:text-slate-200">{t("headers（值默认隐藏）")}</div>
+                  <KeyValueEditor value={entry.headers ?? {}} onChange={(headers) => setEntry({ ...entry, headers })} keyPlaceholder={t("Header 名")} />
                 </div>
               </>
             )}
@@ -215,15 +218,15 @@ function EditDialog({
         ) : (
           <div>
             <textarea className={`${input} h-72 text-xs`} value={json} spellCheck={false} onChange={(e) => setJson(e.target.value)} />
-            {jsonErr && <div className="mt-1 text-xs text-rose-600">{jsonErr}</div>}
+            {jsonErr && <div className="mt-1 text-xs text-rose-600 dark:text-rose-300">{jsonErr}</div>}
             <div className="mt-1 text-xs text-slate-400">
-              字段：transport（stdio / http / sse）、command、args、env、url、headers。注意：原始 JSON 中的密钥为明文。
+              {t("字段：transport（stdio / http / sse）、command、args、env、url、headers。注意：原始 JSON 中的密钥为明文。")}
             </div>
           </div>
         )}
 
         <div>
-          <div className="mb-1 text-sm font-medium text-slate-700">分发到</div>
+          <div className="mb-1 text-sm font-medium text-slate-700 dark:text-slate-200">{t("分发到")}</div>
           <div className="flex flex-wrap gap-3">
             {agents.map((a) => (
               <label key={a.id} className="flex items-center gap-1.5 text-sm">
@@ -246,6 +249,7 @@ function EditDialog({
 }
 
 export default function McpPage() {
+  const { t } = useI18n();
   const { toast, refreshKey, refresh, openSync } = useApp();
   const [catalog, setCatalog] = useState<McpCatalog | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -321,7 +325,7 @@ export default function McpPage() {
   };
 
   const removeEntry = (name: string) => {
-    if (!catalog || !window.confirm(`确定删除 MCP 服务「${name}」吗？\n保存并同步后，会从已分发的 Agent 配置中移除。`)) return;
+    if (!catalog || !window.confirm(t("确定删除 MCP 服务「{0}」吗？\n保存并同步后，会从已分发的 Agent 配置中移除。", name))) return;
     const servers = { ...catalog.servers };
     delete servers[name];
     update({ ...catalog, servers });
@@ -333,7 +337,7 @@ export default function McpPage() {
     try {
       await api.saveMcp(catalog);
       setDirty(false);
-      toast("success", "MCP 清单已保存到真源目录（尚未同步到各 Agent）");
+      toast("success", t("MCP 清单已保存到真源目录（尚未同步到各 Agent）"));
       refresh();
     } catch (e) {
       toast("error", (e as Error).message);
@@ -348,48 +352,48 @@ export default function McpPage() {
   return (
     <div>
       <PageHeader
-        title="MCP 服务管理"
-        desc="统一维护 MCP 服务，用矩阵开关控制分发到哪些 Agent。同步时只改动本工具托管的条目，其它配置保持不变。"
+        title={t("MCP 服务管理")}
+        desc={t("统一维护 MCP 服务，用矩阵开关控制分发到哪些 Agent。同步时只改动本工具托管的条目，其它配置保持不变。")}
         actions={
           <>
             <Button onClick={() => setEditing(null)}>
-              <Plus className="h-4 w-4" /> 新增服务
+              <Plus className="h-4 w-4" /> {t("新增服务")}
             </Button>
             <Button variant="primary" onClick={save} loading={saving} disabled={!dirty}>
-              <Save className="h-4 w-4" /> 保存{dirty ? "（有未保存修改）" : ""}
+              <Save className="h-4 w-4" /> {t("保存")}{dirty ? t("（有未保存修改）") : ""}
             </Button>
-            <Button onClick={openSync} disabled={dirty} title={dirty ? "请先保存" : ""}>
-              预览并同步
+            <Button onClick={openSync} disabled={dirty} title={dirty ? t("请先保存") : ""}>
+              {t("预览并同步")}
             </Button>
           </>
         }
       />
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <Button onClick={() => runHealthCheck()} loading={checking !== null && !checking.name}
-          disabled={dirty || !!checking || !names.length} title={dirty ? "请先保存当前修改" : undefined}>
-          <Activity className="h-4 w-4" /> 全部体检
+          disabled={dirty || !!checking || !names.length} title={dirty ? t("请先保存当前修改") : undefined}>
+          <Activity className="h-4 w-4" /> {t("全部体检")}
         </Button>
         <Button onClick={() => setPasteOpen(true)} disabled={dirty || !!checking}
-          title={dirty ? "请先保存当前修改" : undefined}>
-          <ClipboardPaste className="h-4 w-4" /> 粘贴导入
+          title={dirty ? t("请先保存当前修改") : undefined}>
+          <ClipboardPaste className="h-4 w-4" /> {t("粘贴导入")}
         </Button>
       </div>
       {names.length === 0 ? (
-        <Empty>还没有 MCP 服务。点「新增服务」，或在「导入与备份」页扫描本机已有配置。</Empty>
+        <Empty>{t("还没有 MCP 服务。点「新增服务」，或在「导入与备份」页扫描本机已有配置。")}</Empty>
       ) : (
-        <Card className="overflow-hidden">
+        <MatrixCard label={t("MCP 分发矩阵")}>
           <table className="w-full text-sm">
-            <thead className="bg-slate-50 text-xs text-slate-500">
+            <thead className="bg-slate-50 dark:bg-slate-800/70 text-xs text-slate-500 dark:text-slate-400">
               <tr>
-                <th className="px-4 py-2.5 text-left font-medium">服务</th>
+                <th scope="col" className="min-w-64 px-4 py-2.5 text-left font-medium">{t("服务")}</th>
                 {enabledAgents.map((a) => {
                   const allOn = names.every((n) => catalog.servers[n].agents.includes(a.id));
                   return (
-                    <th key={a.id} className="w-24 px-2 py-2.5 text-center font-medium">
+                    <th key={a.id} scope="col" className="w-24 min-w-24 whitespace-nowrap px-2 py-2.5 text-center font-medium">
                       <div className="flex flex-col items-center gap-1">
-                        <span style={{ color: a.color }}>{a.short}</span>
-                        <button className="text-[11px] text-indigo-600 hover:underline" onClick={() => toggleColumn(a.id)}>
-                          {allOn ? "取消全部" : "全选"}
+                        <span className="agent-accent" style={agentColors(a)}>{a.short}</span>
+                        <button className="text-[11px] text-indigo-600 dark:text-indigo-300 hover:underline" onClick={() => toggleColumn(a.id)}>
+                          {allOn ? t("取消全部") : t("全选")}
                         </button>
                       </div>
                     </th>
@@ -398,19 +402,19 @@ export default function McpPage() {
                 <th className="w-20" />
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {names.map((n) => {
                 const e = catalog.servers[n];
                 const secrets = Object.keys(e.transport === "stdio" ? e.env ?? {} : e.headers ?? {}).length;
                 return (
-                  <tr key={n} className="hover:bg-slate-50/60">
+                  <tr key={n} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/60">
                     <td className="px-4 py-2.5">
                       <div className="flex items-center gap-2">
-                        <span className="font-mono font-medium text-slate-800">{n}</span>
+                        <span className="font-mono font-medium text-slate-800 dark:text-slate-100">{n}</span>
                         <Badge tone={e.transport === "stdio" ? "slate" : "blue"}>{e.transport}</Badge>
-                        {secrets > 0 && <Badge tone="violet">{e.transport === "stdio" ? "env" : "headers"} × {secrets}（已隐藏）</Badge>}
+                        {secrets > 0 && <Badge tone="violet">{e.transport === "stdio" ? "env" : "headers"} × {secrets}{t("（已隐藏）")}</Badge>}
                       </div>
-                      <div className="mt-0.5 max-w-xl truncate font-mono text-xs text-slate-500" title={summary(e)}>
+                      <div className="mt-0.5 max-w-xl truncate font-mono text-xs text-slate-500 dark:text-slate-400" title={summary(e)}>
                         {summary(e)}
                       </div>
                       {Object.hasOwn(health, n) && <McpHealthDetails result={health[n]} />}
@@ -422,11 +426,11 @@ export default function McpPage() {
                     ))}
                     <td className="whitespace-nowrap pr-3 text-right">
                       <Button size="sm" onClick={() => runHealthCheck(n)} loading={checking?.name === n}
-                        disabled={dirty || !!checking} title={dirty ? "请先保存当前修改" : undefined}>测一下</Button>
-                      <button className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700" title="编辑" onClick={() => setEditing({ name: n, entry: e })}>
+                        disabled={dirty || !!checking} title={dirty ? t("请先保存当前修改") : undefined}>{t("测一下")}</Button>
+                      <button className="rounded p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200" title={t("编辑")} onClick={() => setEditing({ name: n, entry: e })}>
                         <Pencil className="h-4 w-4" />
                       </button>
-                      <button className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600" title="删除" onClick={() => removeEntry(n)}>
+                      <button className="rounded p-1 text-slate-400 hover:bg-rose-50 dark:hover:bg-rose-950/55 hover:text-rose-600 dark:hover:text-rose-300" title={t("删除")} onClick={() => removeEntry(n)}>
                         <Trash2 className="h-4 w-4" />
                       </button>
                     </td>
@@ -435,7 +439,7 @@ export default function McpPage() {
               })}
             </tbody>
           </table>
-        </Card>
+        </MatrixCard>
       )}
       {editing !== undefined && (
         <EditDialog initial={editing} existingNames={names} agents={enabledAgents} onClose={() => setEditing(undefined)} onSave={onSaveEntry} />
@@ -443,7 +447,7 @@ export default function McpPage() {
       {pasteOpen && <McpPasteDialog existing={names} onClose={() => setPasteOpen(false)} onImported={(count) => {
         setPasteOpen(false);
         setHealth({});
-        toast("success", "已导入 " + count + " 个 MCP 服务到总库");
+        toast("success", t("已导入 {0} 个 MCP 服务到总库", count));
         refresh();
       }} />}
     </div>

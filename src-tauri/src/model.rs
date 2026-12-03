@@ -8,9 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::PathBuf;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
-/// 内置支持的 5 个 AI Coding Agent。
+/// 内置支持的 AI Coding Agent。
 ///
 /// 序列化为小写字符串（`"claude"`、`"codex"` ...），作为 hub.json / servers.json 中的键。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -21,17 +21,46 @@ pub enum AgentId {
     Gemini,
     Antigravity,
     Opencode,
+    Cursor,
+    Windsurf,
+    Copilot,
+    Cline,
+    Kiro,
+    Qwen,
+    Deepseek,
+    Zcode,
+    Kimi,
 }
 
 impl AgentId {
     /// 所有内置 Agent，顺序即界面展示顺序。
-    pub const ALL: [AgentId; 5] = [
+    pub const ALL: [AgentId; 14] = [
         AgentId::Claude,
         AgentId::Codex,
         AgentId::Gemini,
         AgentId::Antigravity,
         AgentId::Opencode,
+        AgentId::Cursor,
+        AgentId::Windsurf,
+        AgentId::Copilot,
+        AgentId::Cline,
+        AgentId::Kiro,
+        AgentId::Qwen,
+        AgentId::Deepseek,
+        AgentId::Zcode,
+        AgentId::Kimi,
     ];
+
+    /// 升级时只延续旧版五款 Agent 的默认启用状态。
+    fn default_settings(self) -> AgentSettings {
+        AgentSettings {
+            enabled: matches!(
+                self,
+                Self::Claude | Self::Codex | Self::Gemini | Self::Antigravity | Self::Opencode
+            ),
+            ..AgentSettings::default()
+        }
+    }
 
     /// 机器可读 ID（与 serde 序列化一致）。
     pub fn as_str(self) -> &'static str {
@@ -41,6 +70,15 @@ impl AgentId {
             AgentId::Gemini => "gemini",
             AgentId::Antigravity => "antigravity",
             AgentId::Opencode => "opencode",
+            AgentId::Cursor => "cursor",
+            AgentId::Windsurf => "windsurf",
+            AgentId::Copilot => "copilot",
+            AgentId::Cline => "cline",
+            AgentId::Kiro => "kiro",
+            AgentId::Qwen => "qwen",
+            AgentId::Deepseek => "deepseek",
+            AgentId::Zcode => "zcode",
+            AgentId::Kimi => "kimi",
         }
     }
 
@@ -52,6 +90,15 @@ impl AgentId {
             AgentId::Gemini => "Gemini CLI",
             AgentId::Antigravity => "Antigravity",
             AgentId::Opencode => "OpenCode",
+            AgentId::Cursor => "Cursor",
+            AgentId::Windsurf => "Windsurf",
+            AgentId::Copilot => "GitHub Copilot",
+            AgentId::Cline => "Cline",
+            AgentId::Kiro => "Kiro",
+            AgentId::Qwen => "Qwen Code",
+            AgentId::Deepseek => "DeepSeek Harness",
+            AgentId::Zcode => "ZCode",
+            AgentId::Kimi => "Kimi Code CLI",
         }
     }
 
@@ -84,6 +131,62 @@ pub enum SkillSyncMode {
     Symlink,
     /// 始终使用"受管目录复制 + 内容哈希清单"。
     Copy,
+}
+
+/// 界面外观偏好，默认随系统主题实时切换。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemeMode {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+/// 持久化的语言偏好及用于托盘的实际语言。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum LanguageMode {
+    #[default]
+    System,
+    #[serde(rename = "zh-CN")]
+    ZhCn,
+    En,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AppLocale {
+    #[serde(rename = "zh-CN")]
+    ZhCn,
+    #[serde(rename = "en")]
+    En,
+}
+
+impl LanguageMode {
+    /// 使用 POSIX 的优先顺序，略过空环境变量。
+    pub fn resolve(self, browser_locale: Option<AppLocale>) -> AppLocale {
+        match self {
+            Self::ZhCn => AppLocale::ZhCn,
+            Self::En => AppLocale::En,
+            Self::System => browser_locale.unwrap_or_else(|| {
+                let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
+                    .into_iter()
+                    .filter_map(|name| std::env::var(name).ok())
+                    .find(|locale| !locale.trim().is_empty());
+                AppLocale::from_system(locale.as_deref())
+            }),
+        }
+    }
+}
+
+impl AppLocale {
+    fn from_system(locale: Option<&str>) -> Self {
+        if locale.is_some_and(|value| value.trim().to_ascii_lowercase().starts_with("zh")) {
+            Self::ZhCn
+        } else {
+            Self::En
+        }
+    }
 }
 
 /// 单个 Agent 在 hub.json 中的设置：是否启用 + 路径覆盖。
@@ -120,6 +223,19 @@ fn default_true() -> bool {
     true
 }
 
+fn default_agents() -> BTreeMap<AgentId, AgentSettings> {
+    AgentId::ALL.into_iter().map(|a| (a, a.default_settings())).collect()
+}
+
+/// 旧配置可能只有五款 Agent，在反序列化时补齐缺失项。
+fn deserialize_agents<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<AgentId, AgentSettings>, D::Error> {
+    let mut agents = default_agents();
+    agents.extend(BTreeMap::<AgentId, AgentSettings>::deserialize(deserializer)?);
+    Ok(agents)
+}
+
 /// `~/.agent-loom/hub.json`：总配置。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -128,7 +244,12 @@ pub struct HubConfig {
     pub version: u32,
     /// Skills 同步模式。
     pub skill_sync_mode: SkillSyncMode,
+    #[serde(default)]
+    pub theme: ThemeMode,
+    #[serde(default)]
+    pub language: LanguageMode,
     /// 各 Agent 的启用状态与路径覆盖。
+    #[serde(deserialize_with = "deserialize_agents")]
     pub agents: BTreeMap<AgentId, AgentSettings>,
     /// Skills 分发矩阵：skill 名称 -> 启用该 skill 的 Agent 集合。
     pub skills: BTreeMap<String, BTreeSet<AgentId>>,
@@ -146,10 +267,9 @@ impl Default for HubConfig {
         Self {
             version: 1,
             skill_sync_mode: SkillSyncMode::Auto,
-            agents: AgentId::ALL
-                .into_iter()
-                .map(|a| (a, AgentSettings::default()))
-                .collect(),
+            theme: ThemeMode::System,
+            language: LanguageMode::System,
+            agents: default_agents(),
             skills: BTreeMap::new(),
             profiles: BTreeMap::new(),
             active_profile: None,
@@ -161,7 +281,7 @@ impl Default for HubConfig {
 impl HubConfig {
     /// 获取某个 Agent 的设置（缺失时返回默认值）。
     pub fn agent(&self, id: AgentId) -> AgentSettings {
-        self.agents.get(&id).cloned().unwrap_or_default()
+        self.agents.get(&id).cloned().unwrap_or_else(|| id.default_settings())
     }
 
     pub fn profile_rule(&self) -> Option<&str> {
@@ -255,7 +375,17 @@ impl Default for McpCatalog {
 
 #[cfg(test)]
 mod tests {
-    use super::HubConfig;
+    use super::{AppLocale, HubConfig, LanguageMode};
+
+    #[test]
+    fn tray_locale_resolves_chinese_and_browser_precedence() {
+        assert_eq!(AppLocale::from_system(Some("zh_CN.UTF-8")), AppLocale::ZhCn);
+        assert_eq!(AppLocale::from_system(Some("EN_US.UTF-8")), AppLocale::En);
+        assert_eq!(AppLocale::from_system(None), AppLocale::En);
+        assert_eq!(LanguageMode::System.resolve(Some(AppLocale::En)), AppLocale::En);
+        assert_eq!(LanguageMode::ZhCn.resolve(Some(AppLocale::En)), AppLocale::ZhCn);
+        assert_eq!(LanguageMode::En.resolve(Some(AppLocale::ZhCn)), AppLocale::En);
+    }
 
     #[test]
     fn tray_minimization_defaults_on_for_new_and_legacy_hubs() {

@@ -69,12 +69,7 @@ fn save_json<T: Serialize>(path: &std::path::Path, value: &T) -> LoomResult<()> 
 // ---------------- hub.json ----------------
 
 pub fn load_hub(ctx: &LoomContext) -> LoomResult<HubConfig> {
-    let mut hub: HubConfig = load_json(&ctx.hub_file())?;
-    // 补齐缺失的 Agent 条目，保证前端总能拿到 5 个 Agent
-    for a in AgentId::ALL {
-        hub.agents.entry(a).or_default();
-    }
-    Ok(hub)
+    load_json(&ctx.hub_file())
 }
 
 pub fn save_hub(ctx: &LoomContext, hub: &HubConfig) -> LoomResult<()> {

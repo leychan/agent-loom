@@ -21,6 +21,8 @@ pub struct LoomContext {
     pub agent_home: PathBuf,
     /// XDG 配置根目录（`$XDG_CONFIG_HOME`），为空时使用 `<agent_home>/.config`
     pub xdg_config_home: Option<PathBuf>,
+    // 显式构造和沙箱运行均忽略各个 Agent 自己的主目录变量。
+    isolated_agent_home: bool,
 }
 
 impl LoomContext {
@@ -30,6 +32,7 @@ impl LoomContext {
             loom_home: loom_home.into(),
             agent_home: agent_home.into(),
             xdg_config_home: None,
+            isolated_agent_home: true,
         }
     }
 
@@ -62,6 +65,7 @@ impl LoomContext {
             loom_home,
             agent_home,
             xdg_config_home,
+            isolated_agent_home: agent_home_override.is_some(),
         })
     }
 
@@ -97,6 +101,15 @@ impl LoomContext {
     }
 
     // ---------------- Agent 侧的常用根目录 ----------------
+
+    pub(crate) fn agent_root(&self, fallback: &str, home_env: Option<&str>) -> PathBuf {
+        if !self.isolated_agent_home {
+            if let Some(path) = home_env.and_then(std::env::var_os).filter(|path| !path.is_empty()) {
+                return self.expand(Path::new(&path));
+            }
+        }
+        self.agent_home.join(fallback)
+    }
 
     /// `$XDG_CONFIG_HOME` 或 `<home>/.config`
     pub fn config_root(&self) -> PathBuf {

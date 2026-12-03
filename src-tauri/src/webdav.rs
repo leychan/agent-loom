@@ -370,7 +370,7 @@ impl PreparedPush {
         Ok(PushResult {
             bytes: payload.len(),
             encrypted,
-            included: vec!["规则", "MCP", "Agent 开关与同步模式", "场景", "Skills 清单"],
+            included: vec!["规则", "MCP", "Agent 开关与同步模式", "外观偏好", "界面语言", "场景", "Skills 清单"],
             excluded,
         })
     }

@@ -190,7 +190,11 @@ pub fn plan_sync(ctx: &LoomContext, overwrite_skill_conflicts: bool) -> LoomResu
 
         // MCP 本地数量（主配置文件）
         let main_mcp = &paths.mcp[0];
-        let main_text = read_text_opt(&main_mcp.path)?;
+        let main_text = match read_text_opt(&main_mcp.path) {
+            // 停用 Agent 的本地数量只用于展示，无法读取时不影响其他 Agent 同步。
+            Err(_) if !settings.enabled => None,
+            result => result?,
+        };
         let main_current = match &main_text {
             Some(t) => read_servers(main_mcp.format, t, &main_mcp.path).unwrap_or_default(),
             None => BTreeMap::new(),

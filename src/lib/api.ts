@@ -7,6 +7,8 @@ import type {
   AgentPathInfo,
   BackupManifest,
   HubConfig,
+  LanguageMode,
+  Locale,
   ImportReport,
   LocalRuleInfo,
   ImportScan,
@@ -29,6 +31,7 @@ import type {
   SkillUpdatesReport,
   SyncPlan,
   SyncReport,
+  ThemeMode,
   TrayAction,
   DesktopStatus,
   WebDavConfig,
@@ -58,6 +61,9 @@ export const api = {
   getHub: () => call<HubConfig>("get_hub"),
   saveHub: (hub: HubConfig) => call<void>("save_hub", { hub }),
   setMinimizeToTray: (enabled: boolean) => call<void>("set_minimize_to_tray", { enabled }),
+  setThemeMode: (theme: ThemeMode) => call<void>("set_theme_mode", { theme }),
+  setLanguageMode: (language: LanguageMode) => call<void>("set_language_mode", { language }),
+  setBrowserLocale: (locale: Locale) => call<void>("set_browser_locale", { locale }),
   takeTrayActions: () => call<TrayAction[]>("take_tray_actions"),
   saveProfile: (draft: ProfileDraft) => call<ProfilePreset>("save_profile", { ...draft }),
   deleteProfile: (id: string) => call<void>("delete_profile", { id }),
@@ -118,9 +124,9 @@ export const api = {
 };
 
 /** 把 RFC3339 时间格式化为本地可读字符串 */
-export function fmtTime(s: string | null | undefined): string {
+export function fmtTime(s: string | null | undefined, locale: Locale): string {
   if (!s) return "—";
   const d = new Date(s);
   if (Number.isNaN(d.getTime())) return s;
-  return d.toLocaleString("zh-CN", { hour12: false });
+  return d.toLocaleString(locale, { hour12: false });
 }

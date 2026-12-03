@@ -11,7 +11,7 @@ use std::thread;
 use std::time::Duration;
 
 use agent_loom_lib::backup::{list_backups, restore_backup};
-use agent_loom_lib::model::{AgentId, McpEntry, McpServer, ProfilePreset};
+use agent_loom_lib::model::{AgentId, LanguageMode, McpEntry, McpServer, ProfilePreset, ThemeMode};
 use agent_loom_lib::store;
 use agent_loom_lib::webdav::{
     load_config, pull_apply, pull_preview, push, save_config, test_connection, WebDavConfig,
@@ -170,6 +170,33 @@ fn send(stream: &mut TcpStream, status: &str, headers: &str, bytes: &[u8]) {
 }
 
 #[test]
+fn legacy_bundle_without_preferences_preserves_local_theme_and_language() {
+    let fixture = Fixture::new();
+    let dav = Dav::new();
+    dav.configure(&fixture, false, false);
+    let mut hub = store::load_hub(&fixture.ctx).unwrap();
+    hub.theme = ThemeMode::Light;
+    hub.language = LanguageMode::ZhCn;
+    store::save_hub(&fixture.ctx, &hub).unwrap();
+    push(&fixture.ctx, None).unwrap();
+
+    // 模拟升级前上传的同步包，旧版本没有外观字段。
+    let mut legacy: Value = serde_json::from_slice(&dav.payload()).unwrap();
+    let settings = legacy["hub"].as_object_mut().unwrap();
+    settings.remove("theme");
+    settings.remove("language");
+    dav.state.lock().unwrap().bytes = Some(serde_json::to_vec(&legacy).unwrap());
+
+    let preview = pull_preview(&fixture.ctx, None).unwrap();
+    assert_eq!(preview.theme_change, None);
+    assert_eq!(preview.language_change, None);
+    pull_apply(&fixture.ctx, None, false, Some(&preview.fingerprint)).unwrap();
+    let restored = store::load_hub(&fixture.ctx).unwrap();
+    assert_eq!(restored.theme, ThemeMode::Light);
+    assert_eq!(restored.language, LanguageMode::ZhCn);
+}
+
+#[test]
 fn whitelist_pull_preserves_paths_and_mcp_secrets_and_rehydrates_only_missing_skill() {
     let source = Fixture::new();
     let target = Fixture::new();
@@ -177,6 +204,8 @@ fn whitelist_pull_preserves_paths_and_mcp_secrets_and_rehydrates_only_missing_sk
     dav.configure(&source, false, true);
     dav.configure(&target, false, false);
     let mut hub = store::load_hub(&source.ctx).unwrap();
+    hub.theme = ThemeMode::Dark;
+    hub.language = LanguageMode::En;
     hub.agents.get_mut(&AgentId::Claude).unwrap().rules_path =
         Some("/source-only/CLAUDE.md".into());
     hub.agents.get_mut(&AgentId::Codex).unwrap().enabled = false;
@@ -269,6 +298,8 @@ fn whitelist_pull_preserves_paths_and_mcp_secrets_and_rehydrates_only_missing_sk
     }
     let json: Value = serde_json::from_slice(&payload).unwrap();
     assert!(json.get("skills").is_none());
+    assert_eq!(json["hub"]["theme"], "dark");
+    assert_eq!(json["hub"]["language"], "en");
     assert_eq!(json["mcp"]["servers"]["demo"]["env"]["TOKEN"], "");
     assert!(json["skills_manifest"]
         .as_array()
@@ -279,6 +310,8 @@ fn whitelist_pull_preserves_paths_and_mcp_secrets_and_rehydrates_only_missing_sk
     assert_eq!(preview.rules_changes, 2);
     assert_eq!(preview.mcp_changes, 1);
     assert_eq!(preview.scene_changes, 2);
+    assert_eq!(preview.theme_change, Some(ThemeMode::Dark));
+    assert_eq!(preview.language_change, Some(LanguageMode::En));
     assert_eq!(preview.installed[0].name, "git-example");
     assert_eq!(preview.installable[0].name, "remote");
     assert_eq!(preview.unavailable[0].name, "no-source");
@@ -292,6 +325,8 @@ fn whitelist_pull_preserves_paths_and_mcp_secrets_and_rehydrates_only_missing_sk
     );
     assert!(!synced.agent(AgentId::Codex).enabled);
     assert!(!synced.minimize_to_tray);
+    assert_eq!(synced.theme, ThemeMode::Dark);
+    assert_eq!(synced.language, LanguageMode::En);
     assert_eq!(synced.active_profile.as_deref(), Some("work"));
     let mcp = &store::load_catalog(&target.ctx).unwrap().servers["demo"].server;
     assert_eq!(mcp.env["TOKEN"], "local-env-secret");

@@ -1,5 +1,5 @@
 // 导入与备份页：
-// 1. 扫描导入向导：只读扫描本机 5 个 Agent，选择规则来源、解决同名 Skill 冲突、勾选 MCP，确认后写入真源目录；
+// 1. 扫描导入向导：只读扫描本机已启用的 Agent，选择规则来源、解决同名 Skill 冲突、勾选 MCP，确认后写入真源目录；
 // 2. 备份与回滚：列出每次同步 / 导入前的自动备份，支持一键恢复。
 // 3. WebDAV 同步：配置、推送及预览后拉取总库。
 
@@ -8,6 +8,7 @@ import { ArchiveRestore, ChevronDown, ChevronRight, FolderSearch, History, Trash
 import { api, fmtTime } from "../lib/api";
 import { useApp, type ImportBackupTab } from "../lib/app-context";
 import type { BackupManifest, ImportScan, ImportSelection, McpServer } from "../lib/types";
+import { useI18n } from "../lib/i18n";
 import { AgentChip, Badge, Button, Card, Empty, Loading, PageHeader } from "../components/ui";
 
 const WebDavSettings = lazy(() => import("../components/WebDavSettings").then((module) => ({ default: module.WebDavSettings })));
@@ -24,6 +25,7 @@ function mcpSummary(s: McpServer) {
 
 /** 扫描导入向导 */
 function ImportWizard() {
+  const { t, diagnostic, locale } = useI18n();
   const { toast, refresh, pendingImport, clearPendingImport, openSync } = useApp();
   const [scan, setScan] = useState<ImportScan | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -75,13 +77,13 @@ function ImportWizard() {
         .map((m) => ({ name: m.name, server: m.variants[mcpPick[m.name]!].server, agents: m.agents })),
     };
     if (!sel.rules_content && sel.skills.length === 0 && sel.mcp.length === 0) {
-      toast("info", "没有选择任何内容");
+      toast("info", t("没有选择任何内容"));
       return;
     }
     setApplying(true);
     try {
       const r = await api.applyImport(sel);
-      toast("success", `导入完成：规则 ${r.rules_imported ? "1" : "0"}、Skills ${r.skills_imported}、MCP ${r.mcp_imported}（导入前备份 ${r.backup_id}）`);
+      toast("success", t("导入完成：规则 {0}、Skills {1}、MCP {2}（导入前备份 {3}）", r.rules_imported ? "1" : "0", r.skills_imported, r.mcp_imported, r.backup_id));
       setScan(null);
       refresh();
     } catch (e) {
@@ -95,12 +97,12 @@ function ImportWizard() {
     return (
       <Card className="p-8 text-center">
         <FolderSearch className="mx-auto h-10 w-10 text-indigo-400" />
-        <div className="mt-3 font-semibold text-slate-700">扫描本机 Agent 配置</div>
-        <p className="mx-auto mt-1 max-w-lg text-sm text-slate-500">
-          只读扫描 Claude Code、Codex、Gemini CLI、Antigravity、OpenCode 的规则、Skills 与 MCP，不会修改任何文件。确认后才会写入真源目录。
+        <div className="mt-3 font-semibold text-slate-700 dark:text-slate-200">{t("扫描本机 Agent 配置")}</div>
+        <p className="mx-auto mt-1 max-w-lg text-sm text-slate-500 dark:text-slate-400">
+          {t("扫描已启用 Agent 的规则、Skills 与 MCP。确认后才会写入总库。")}
         </p>
         <Button variant="primary" className="mt-4" onClick={doScan} loading={scanning}>
-          开始扫描
+          {t("开始扫描")}
         </Button>
       </Card>
     );
@@ -112,43 +114,43 @@ function ImportWizard() {
   return (
     <div className="space-y-4">
       {scan.warnings.length > 0 && (
-        <div className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
+        <div className="rounded-lg bg-amber-50 dark:bg-amber-950/50 p-3 text-xs text-amber-800 dark:text-amber-300">
           {scan.warnings.map((w, i) => (
-            <div key={i}>{w}</div>
+            <div key={i}>{diagnostic(w)}</div>
           ))}
         </div>
       )}
 
       {/* 规则来源 */}
       <Card className="p-4">
-        <div className="mb-2 font-semibold text-slate-700">① 规则来源（作为公共规则）</div>
-        {scan.rules.length === 0 && <div className="text-sm text-slate-400">未发现规则文件。</div>}
+        <div className="mb-2 font-semibold text-slate-700 dark:text-slate-200">{t("① 规则来源（作为公共规则）")}</div>
+        {scan.rules.length === 0 && <div className="text-sm text-slate-400">{t("未发现规则文件。")}</div>}
         <div className="space-y-1.5">
           {scan.rules.map((r, i) => (
-            <div key={r.path} className="rounded-lg border border-slate-200">
+            <div key={r.path} className="rounded-lg border border-slate-200 dark:border-slate-700">
               <label className="flex cursor-pointer items-center gap-2.5 px-3 py-2 text-sm">
                 <input type="radio" checked={ruleIdx === i} onChange={() => setRuleIdx(i)} />
                 <span className="flex gap-1">{r.agents.map((a) => <AgentChip key={a} id={a} />)}</span>
-                <span className="font-mono text-xs text-slate-600">{r.path}</span>
-                <span className="text-xs text-slate-400">· {r.size} 字节 · {fmtTime(r.modified)}</span>
-                <button className="ml-auto text-xs text-indigo-600 hover:underline" onClick={(e) => { e.preventDefault(); setOpenRule(openRule === i ? null : i); }}>
-                  {openRule === i ? "收起" : "查看内容"}
+                <span className="font-mono text-xs text-slate-600 dark:text-slate-300">{r.path}</span>
+                <span className="text-xs text-slate-400">· {r.size} {t("字节 ·")} {fmtTime(r.modified, locale)}</span>
+                <button className="ml-auto text-xs text-indigo-600 dark:text-indigo-300 hover:underline" onClick={(e) => { e.preventDefault(); setOpenRule(openRule === i ? null : i); }}>
+                  {openRule === i ? t("收起") : t("查看内容")}
                 </button>
               </label>
-              {openRule === i && <pre className="max-h-64 overflow-auto whitespace-pre-wrap border-t border-slate-100 bg-slate-50 p-3 text-xs text-slate-600">{r.content}</pre>}
+              {openRule === i && <pre className="max-h-64 overflow-auto whitespace-pre-wrap border-t border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/70 p-3 text-xs text-slate-600 dark:text-slate-300">{r.content}</pre>}
             </div>
           ))}
-          <label className="flex cursor-pointer items-center gap-2.5 px-3 py-1 text-sm text-slate-500">
-            <input type="radio" checked={ruleIdx === -1} onChange={() => setRuleIdx(-1)} /> 不导入规则
+          <label className="flex cursor-pointer items-center gap-2.5 px-3 py-1 text-sm text-slate-500 dark:text-slate-400">
+            <input type="radio" checked={ruleIdx === -1} onChange={() => setRuleIdx(-1)} /> {t("不导入规则")}
           </label>
         </div>
       </Card>
 
       {/* Skills */}
       <Card className="p-4">
-        <div className="mb-2 font-semibold text-slate-700">② Skills（{scan.skills.length} 个）</div>
-        {scan.skills.length === 0 && <div className="text-sm text-slate-400">未发现 Skill。</div>}
-        <div className="divide-y divide-slate-100">
+        <div className="mb-2 font-semibold text-slate-700 dark:text-slate-200">{t("Skills（{0} 个）", scan.skills.length)}</div>
+        {scan.skills.length === 0 && <div className="text-sm text-slate-400">{t("未发现 Skill。")}</div>}
+        <div className="divide-y divide-slate-100 dark:divide-slate-800">
           {scan.skills.map((s) => {
             const pick = skillPick[s.name];
             const conflict = s.sources.length > 1 && !s.identical;
@@ -161,10 +163,10 @@ function ImportWizard() {
                     checked={pick != null}
                     onChange={(e) => setSkillPick({ ...skillPick, [s.name]: e.target.checked ? s.recommended : null })}
                   />
-                  <span className="font-mono font-medium text-slate-800">{s.name}</span>
-                  {conflict && <Badge tone="yellow">同名冲突 · {s.sources.length} 个版本</Badge>}
-                  {s.sources.length > 1 && s.identical && <Badge tone="green">多处内容一致</Badge>}
-                  {s.exists_in_loom && <Badge tone="violet">总库已存在（导入将覆盖）</Badge>}
+                  <span className="font-mono font-medium text-slate-800 dark:text-slate-100">{s.name}</span>
+                  {conflict && <Badge tone="yellow">{t("同名冲突 ·")} {s.sources.length} {t("个版本")}</Badge>}
+                  {s.sources.length > 1 && s.identical && <Badge tone="green">{t("多处内容一致")}</Badge>}
+                  {s.exists_in_loom && <Badge tone="violet">{t("总库已存在（导入将覆盖）")}</Badge>}
                   <span className="ml-auto flex gap-1">{s.agents.map((a) => <AgentChip key={a} id={a} />)}</span>
                 </div>
                 {conflict ? (
@@ -173,11 +175,11 @@ function ImportWizard() {
                       <label key={src.path} className="flex cursor-pointer items-center gap-2 text-xs">
                         <input type="radio" disabled={pick == null} checked={pick === i} onChange={() => setSkillPick({ ...skillPick, [s.name]: i })} />
                         <span className="flex gap-1">{src.agents.map((a) => <AgentChip key={a} id={a} />)}</span>
-                        <span className="font-mono text-slate-600">{src.display_path}</span>
-                        <span className="text-slate-400">修改于 {fmtTime(src.modified)}</span>
+                        <span className="font-mono text-slate-600 dark:text-slate-300">{src.display_path}</span>
+                        <span className="text-slate-400">{t("修改于")} {fmtTime(src.modified, locale)}</span>
                         {i === s.recommended && (
-                          <span className="inline-flex items-center gap-0.5 text-amber-600">
-                            <Star className="h-3 w-3" /> 推荐（最新）
+                          <span className="inline-flex items-center gap-0.5 text-amber-600 dark:text-amber-300">
+                            <Star className="h-3 w-3" /> {t("推荐（最新）")}
                           </span>
                         )}
                       </label>
@@ -194,9 +196,9 @@ function ImportWizard() {
 
       {/* MCP */}
       <Card className="p-4">
-        <div className="mb-2 font-semibold text-slate-700">③ MCP 服务（{scan.mcp.length} 个，已按名称与定义去重）</div>
-        {scan.mcp.length === 0 && <div className="text-sm text-slate-400">未发现 MCP 服务。</div>}
-        <div className="divide-y divide-slate-100">
+        <div className="mb-2 font-semibold text-slate-700 dark:text-slate-200">{t("MCP 服务（{0} 个，已按名称与定义去重）", scan.mcp.length)}</div>
+        {scan.mcp.length === 0 && <div className="text-sm text-slate-400">{t("未发现 MCP 服务。")}</div>}
+        <div className="divide-y divide-slate-100 dark:divide-slate-800">
           {scan.mcp.map((m) => {
             const pick = mcpPick[m.name];
             return (
@@ -208,9 +210,9 @@ function ImportWizard() {
                     checked={pick != null}
                     onChange={(e) => setMcpPick({ ...mcpPick, [m.name]: e.target.checked ? m.recommended : null })}
                   />
-                  <span className="font-mono font-medium text-slate-800">{m.name}</span>
-                  {m.variants.length > 1 && <Badge tone="yellow">定义不一致 · {m.variants.length} 个版本</Badge>}
-                  {m.exists_in_loom && <Badge tone="violet">总库已存在（导入将覆盖）</Badge>}
+                  <span className="font-mono font-medium text-slate-800 dark:text-slate-100">{m.name}</span>
+                  {m.variants.length > 1 && <Badge tone="yellow">{t("定义不一致 ·")} {m.variants.length} {t("个版本")}</Badge>}
+                  {m.exists_in_loom && <Badge tone="violet">{t("总库已存在（导入将覆盖）")}</Badge>}
                 </div>
                 <div className="ml-6 mt-1 space-y-1">
                   {m.variants.map((v, i) => (
@@ -219,9 +221,9 @@ function ImportWizard() {
                         <input type="radio" disabled={pick == null} checked={pick === i} onChange={() => setMcpPick({ ...mcpPick, [m.name]: i })} />
                       )}
                       <Badge tone={v.server.transport === "stdio" ? "slate" : "blue"}>{v.server.transport}</Badge>
-                      <span className="max-w-md truncate font-mono text-slate-600">{mcpSummary(v.server)}</span>
+                      <span className="max-w-md truncate font-mono text-slate-600 dark:text-slate-300">{mcpSummary(v.server)}</span>
                       <span className="flex gap-1">{v.agents.map((a) => <AgentChip key={a} id={a} />)}</span>
-                      {m.variants.length > 1 && i === m.recommended && <span className="text-amber-600">推荐（使用最多）</span>}
+                      {m.variants.length > 1 && i === m.recommended && <span className="text-amber-600 dark:text-amber-300">{t("推荐（使用最多）")}</span>}
                     </label>
                   ))}
                 </div>
@@ -231,16 +233,16 @@ function ImportWizard() {
         </div>
       </Card>
 
-      <div className="sticky bottom-0 flex items-center justify-end gap-2 rounded-xl border border-slate-200 bg-white/95 p-3 shadow-sm backdrop-blur">
-        <span className="mr-auto text-sm text-slate-500">已选择 {selectedCount} 项，写入前会自动备份真源目录中将被覆盖的内容。</span>
+      <div className="sticky bottom-0 flex items-center justify-end gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 p-3 shadow-sm backdrop-blur">
+        <span className="mr-auto text-sm text-slate-500 dark:text-slate-400">{t("已选择")} {selectedCount} {t("项，写入前会自动备份真源目录中将被覆盖的内容。")}</span>
         <Button onClick={doScan} loading={scanning}>
-          重新扫描
+          {t("重新扫描")}
         </Button>
         <Button variant="primary" onClick={apply} loading={applying}>
-          确认导入到真源目录
+          {t("确认导入到真源目录")}
         </Button>
         <Button variant="ghost" onClick={openSync}>
-          预览并同步
+          {t("预览并同步")}
         </Button>
       </div>
     </div>
@@ -249,6 +251,7 @@ function ImportWizard() {
 
 /** 备份与回滚列表 */
 function BackupList() {
+  const { t, diagnostic, locale } = useI18n();
   const { toast, refreshKey, refresh } = useApp();
   const [list, setList] = useState<BackupManifest[] | null>(null);
   const [open, setOpen] = useState<Record<string, boolean>>({});
@@ -264,11 +267,11 @@ function BackupList() {
   }, [refreshKey]);
 
   const restore = async (b: BackupManifest) => {
-    if (!window.confirm(`确定回滚到「${fmtTime(b.created_at)}」的备份吗？\n将恢复 ${b.entries.length} 个路径；当前状态会先自动备份，可再次撤销。`)) return;
+    if (!window.confirm(t("确定回滚到「{0}」的备份吗？\n将恢复 {1} 个路径；当前状态会先自动备份，可再次撤销。", fmtTime(b.created_at, locale), b.entries.length))) return;
     setBusy(b.id);
     try {
       const r = await api.restoreBackup(b.id);
-      toast("success", `已恢复 ${r.restored} 个路径；回滚前状态已备份为 ${r.pre_restore_backup}`);
+      toast("success", t("已恢复 {0} 个路径；回滚前状态已备份为 {1}", r.restored, r.pre_restore_backup));
       refresh();
     } catch (e) {
       toast("error", (e as Error).message);
@@ -278,7 +281,7 @@ function BackupList() {
   };
 
   const remove = async (b: BackupManifest) => {
-    if (!window.confirm(`确定删除备份 ${b.id} 吗？删除后无法用它回滚。`)) return;
+    if (!window.confirm(t("确定删除备份 {0} 吗？删除后无法用它回滚。", b.id))) return;
     try {
       await api.deleteBackup(b.id);
       refresh();
@@ -288,9 +291,9 @@ function BackupList() {
   };
 
   if (!list) return <Loading />;
-  if (list.length === 0) return <Empty>还没有备份。每次同步或导入前都会自动创建备份。</Empty>;
+  if (list.length === 0) return <Empty>{t("还没有备份。每次同步或导入前都会自动创建备份。")}</Empty>;
 
-  const kindText = { missing: "原本不存在", file: "文件", dir: "目录", symlink: "软链接" } as const;
+  const kindText = { missing: t("原本不存在"), file: t("文件"), dir: t("目录"), symlink: t("软链接") } as const;
 
   return (
     <div className="space-y-2">
@@ -302,14 +305,14 @@ function BackupList() {
             </button>
             <History className="h-4 w-4 text-slate-400" />
             <div>
-              <div className="text-sm font-medium text-slate-700">{fmtTime(b.created_at)}</div>
+              <div className="text-sm font-medium text-slate-700 dark:text-slate-200">{fmtTime(b.created_at, locale)}</div>
               <div className="text-xs text-slate-400">
-                {b.reason} · {b.entries.length} 个路径 · <span className="font-mono">{b.id}</span>
+                {diagnostic(b.reason)} · {b.entries.length} {t("个路径 ·")} <span className="font-mono">{b.id}</span>
               </div>
             </div>
             <div className="ml-auto flex gap-2">
               <Button size="sm" variant="primary" onClick={() => restore(b)} loading={busy === b.id}>
-                <ArchiveRestore className="h-3.5 w-3.5" /> 一键恢复
+                <ArchiveRestore className="h-3.5 w-3.5" /> {t("一键恢复")}
               </Button>
               <Button size="sm" variant="ghost" onClick={() => remove(b)}>
                 <Trash2 className="h-3.5 w-3.5" />
@@ -317,13 +320,13 @@ function BackupList() {
             </div>
           </div>
           {open[b.id] && (
-            <div className="border-t border-slate-100 px-4 py-2">
+            <div className="border-t border-slate-100 dark:border-slate-800 px-4 py-2">
               <table className="w-full text-xs">
                 <tbody>
                   {b.entries.map((e) => (
-                    <tr key={e.path} className="border-b border-slate-50 last:border-0">
-                      <td className="py-1 pr-3 text-slate-500">{e.label}</td>
-                      <td className="py-1 pr-3 font-mono text-slate-600">{e.path}</td>
+                    <tr key={e.path} className="border-b border-slate-50 dark:border-slate-800/70 last:border-0">
+                      <td className="py-1 pr-3 text-slate-500 dark:text-slate-400">{diagnostic(e.label)}</td>
+                      <td className="py-1 pr-3 font-mono text-slate-600 dark:text-slate-300">{e.path}</td>
                       <td className="py-1 text-right text-slate-400">{kindText[e.kind]}</td>
                     </tr>
                   ))}
@@ -341,6 +344,7 @@ export default function ImportBackupPage({ tab, onTabChange }: {
   tab: ImportBackupTab;
   onTabChange: (tab: ImportBackupTab) => void;
 }) {
+  const { t } = useI18n();
   const [visitedWebDav, setVisitedWebDav] = useState(false);
   useEffect(() => {
     if (tab === "webdav") setVisitedWebDav(true);
@@ -363,8 +367,8 @@ export default function ImportBackupPage({ tab, onTabChange }: {
 
   return (
     <div>
-      <PageHeader title="导入与备份" desc="导入本机 Agent 配置、查看备份或使用 WebDAV 同步总库。" />
-      <div role="tablist" aria-label="导入与备份" className="mb-4 flex gap-1 border-b border-slate-200">
+      <PageHeader title={t("导入与备份")} desc={t("导入本机 Agent 配置、查看备份或使用 WebDAV 同步总库。")} />
+      <div role="tablist" aria-label={t("导入与备份")} className="mb-4 flex gap-1 border-b border-slate-200 dark:border-slate-700">
         {TABS.map(([id, label], index) => (
           <button
             key={id}
@@ -376,9 +380,9 @@ export default function ImportBackupPage({ tab, onTabChange }: {
             tabIndex={tab === id ? 0 : -1}
             onClick={() => onTabChange(id)}
             onKeyDown={(event) => handleTabKeys(event, index)}
-            className={`-mb-px border-b-2 px-4 py-2 text-sm ${tab === id ? "border-indigo-600 font-medium text-indigo-700" : "border-transparent text-slate-500 hover:text-slate-700"}`}
+            className={`-mb-px border-b-2 px-4 py-2 text-sm ${tab === id ? "border-indigo-600 font-medium text-indigo-700 dark:text-indigo-300" : "border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"}`}
           >
-            {label}
+            {t(label)}
           </button>
         ))}
       </div>

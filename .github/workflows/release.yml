@@ -1,0 +1,327 @@
+name: Release Agent Loom
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag (for example, v0.2.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+# 同一 tag 的构建和补跑串行进行，矩阵内各平台仍可并行。
+concurrency:
+  group: agent-loom-release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_BUILD_JOBS: '2'
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      version: ${{ steps.tag.outputs.version }}
+      commit: ${{ steps.verify.outputs.commit }}
+    steps:
+      - name: Parse release tag
+        id: tag
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          if [[ ! "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Expected an existing vX.Y.Z tag"
+            exit 1
+          fi
+          printf 'tag=%s\nversion=%s\n' "$TAG" "${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the release tag
+        uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ steps.tag.outputs.tag }}
+          persist-credentials: false
+
+      - name: Verify version and record source commit
+        id: verify
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          python3 packaging/release.py verify-version "$VERSION"
+          printf 'commit=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Create or reuse the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --verify-tag --draft --title "Agent Loom $TAG" --generate-notes
+          fi
+
+  build-tauri:
+    name: Tauri (${{ matrix.platform }})
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            platform: linux-x86_64
+            bundles: deb,appimage
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            platform: windows-x64
+            bundles: msi,nsis
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            platform: macos-aarch64
+            bundles: dmg
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            platform: macos-x86_64
+            bundles: dmg
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev patchelf libssl-dev libfuse2 file
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26'
+          package-manager-cache: false
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: '12.20.0'
+
+      - name: Install Rust target
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add "$TARGET"
+
+      - name: Build installers
+        env:
+          TARGET: ${{ matrix.target }}
+          BUNDLES: ${{ matrix.bundles }}
+          NO_STRIP: 'true'
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm tauri build --ci --target "$TARGET" --bundles "$BUNDLES" -- --locked
+
+      - name: Upload installers with distinct platform names
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TARGET: ${{ matrix.target }}
+          PLATFORM: ${{ matrix.platform }}
+          BUNDLES: ${{ matrix.bundles }}
+        run: |
+          shopt -s nullglob
+          mkdir -p release-assets
+          IFS=, read -r -a bundle_types < <(printf '%s\n' "$BUNDLES")
+          uploads=()
+          for bundle in "${bundle_types[@]}"; do
+            case "$bundle" in
+              appimage) extension=AppImage ;;
+              nsis) extension=exe ;;
+              *) extension="$bundle" ;;
+            esac
+            files=(src-tauri/target/"$TARGET"/release/bundle/"$bundle"/*."$extension")
+            if (( ${#files[@]} != 1 )); then
+              echo "::error::Expected one $extension installer for $TARGET"
+              exit 1
+            fi
+            asset="release-assets/agent-loom-$VERSION-$PLATFORM.$extension"
+            cp "${files[0]}" "$asset"
+            uploads+=("$asset")
+          done
+          gh release upload "$TAG" "${uploads[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+
+  build-arch:
+    needs: prepare
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      # 先安装 git，再 checkout，确保 Arch 镜像也按固定提交检出源码。
+      - name: Install Arch Linux build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed base-devel rust nodejs pnpm webkit2gtk-4.1 \
+            gtk3 libayatana-appindicator librsvg openssl pkgconf git github-cli tar gzip \
+            hicolor-icon-theme python zstd
+
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
+
+      - name: Build the native Arch executable
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm tauri build --no-bundle -- --locked
+
+      - name: Package and upload both Arch artifacts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          archive_base="agent-loom-$VERSION-linux-x86_64-arch"
+          stage="$work/$archive_base"
+          archive="$work/$archive_base.tar.gz"
+
+          install -Dm755 src-tauri/target/release/agent-loom "$stage/agent-loom"
+          install -Dm644 packaging/linux/agent-loom.desktop "$stage/agent-loom.desktop"
+          install -Dm644 README.md "$stage/README.md"
+          for icon in 32x32.png 64x64.png 128x128.png 128x128@2x.png; do
+            install -Dm644 "src-tauri/icons/$icon" "$stage/icons/$icon"
+          done
+          if [[ -f LICENSE ]]; then
+            install -Dm644 LICENSE "$stage/LICENSE"
+          else
+            # 没有声明许可证时仅记录事实，不替项目授予许可证。
+            printf '%s\n' 'No project license is declared for this release.' > "$stage/LICENSE"
+          fi
+          tar -C "$work" -czf "$archive" "$archive_base"
+          rm -r "$stage"
+
+          python packaging/release.py render-pkgbuild arch "$VERSION" "$archive" \
+            --repository "$GITHUB_REPOSITORY" > "$work/PKGBUILD"
+          useradd --create-home packager
+          chown -R packager:packager "$work"
+          runuser -u packager -- bash -c 'cd "$1" && makepkg --noconfirm' bash "$work"
+          pkg="$work/agent-loom-$VERSION-1-x86_64.pkg.tar.zst"
+          test -s "$pkg"
+          gh release upload "$TAG" "$archive" "$pkg" --repo "$GITHUB_REPOSITORY" --clobber
+
+  publish-release:
+    needs: [prepare, build-tauri, build-arch]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish the assembled release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+
+  publish-aur:
+    needs: [prepare, publish-release]
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    permissions:
+      contents: read
+    env:
+      AUR_USERNAME: ${{ vars.AUR_USERNAME || github.actor }}
+      AUR_EMAIL: ${{ vars.AUR_EMAIL || format('{0}@users.noreply.github.com', github.actor) }}
+    steps:
+      # GitHub 不允许在 job 的 if 条件直接读取 secrets。
+      - name: Check whether AUR publishing is configured
+        id: aur-key
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+        run: |
+          if [[ -z "$AUR_SSH_PRIVATE_KEY" ]]; then
+            echo "::notice::AUR_SSH_PRIVATE_KEY is not configured. Skipping AUR publishing."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Arch Linux publishing dependencies
+        if: steps.aur-key.outputs.configured == 'true'
+        run: pacman -Syu --noconfirm --needed base-devel git openssh curl python
+
+      - uses: actions/checkout@v6
+        if: steps.aur-key.outputs.configured == 'true'
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
+
+      - name: Download the public archive and generate AUR metadata
+        id: metadata
+        if: steps.aur-key.outputs.configured == 'true'
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          work="$(mktemp -d)"
+          printf 'directory=%s\n' "$work" >> "$GITHUB_OUTPUT"
+          archive_name="agent-loom-$VERSION-linux-x86_64-arch.tar.gz"
+          archive="$work/$archive_name"
+          curl --fail --location --retry 3 --silent --show-error \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$archive_name" -o "$archive"
+          python packaging/release.py render-pkgbuild aur "$VERSION" "$archive" \
+            --repository "$GITHUB_REPOSITORY" --maintainer "$AUR_USERNAME <$AUR_EMAIL>" > "$work/PKGBUILD"
+          useradd --create-home packager
+          chown -R packager:packager "$work"
+          runuser -u packager -- bash -c 'cd "$1" && makepkg --printsrcinfo' bash "$work" > "$work/.SRCINFO"
+
+      - name: Push AUR metadata to master
+        if: steps.aur-key.outputs.configured == 'true'
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          AUR_METADATA: ${{ steps.metadata.outputs.directory }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          umask 077
+          ssh_dir="$(mktemp -d)"
+          trap 'rm -rf "$ssh_dir"' EXIT
+          printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > "$ssh_dir/id"
+          chmod 600 "$ssh_dir/id"
+
+          ssh-keyscan -T 10 -t ed25519 aur.archlinux.org >> "$ssh_dir/known_hosts"
+          # 对照 Arch 基础设施公布的 ED25519 指纹，拒绝未知主机密钥。
+          fingerprint="$(ssh-keygen -lf "$ssh_dir/known_hosts" | awk '{print $2}' | sort -u)"
+          if [[ "$fingerprint" != 'SHA256:RFzBCUItH9LZS0cKB5UE6ceAYhBD5C8GeOBip8Z11+4' ]]; then
+            echo "::error::The AUR SSH host key does not match its published fingerprint."
+            exit 1
+          fi
+          export GIT_SSH_COMMAND="ssh -i $ssh_dir/id -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$ssh_dir/known_hosts"
+
+          git clone --no-checkout ssh://aur@aur.archlinux.org/agent-loom-bin.git "$ssh_dir/package"
+          cd "$ssh_dir/package"
+          if git show-ref --verify --quiet refs/remotes/origin/master; then
+            git checkout -B master origin/master
+          else
+            git checkout -B master
+          fi
+          cp "$AUR_METADATA/PKGBUILD" "$AUR_METADATA/.SRCINFO" .
+          git add PKGBUILD .SRCINFO
+          if git diff --cached --quiet; then
+            echo 'AUR metadata is already up to date.'
+            exit 0
+          fi
+          git -c user.name="$AUR_USERNAME" -c user.email="$AUR_EMAIL" commit -m "更新 Agent Loom 至 $VERSION"
+          git push origin master
+
+      - name: Remove temporary AUR metadata
+        if: always() && steps.metadata.outputs.directory != ''
+        env:
+          AUR_METADATA: ${{ steps.metadata.outputs.directory }}
+        run: rm -rf -- "$AUR_METADATA"

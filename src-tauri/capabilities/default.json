@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "主窗口权限：核心能力 + 选择本地文件夹（导入 Skill）",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:allow-open"]
+  "permissions": ["core:default", "core:window:allow-set-theme", "dialog:allow-open"]
 }

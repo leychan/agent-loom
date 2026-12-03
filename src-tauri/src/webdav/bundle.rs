@@ -12,7 +12,7 @@ use serde_json::Value;
 use crate::backup::{create_backup, restore_backup, BackupTarget};
 use crate::error::{LoomError, LoomResult};
 use crate::fsutil::{exists_no_follow, sha256_hex, write_text_atomic};
-use crate::model::{AgentId, McpCatalog, ProfilePreset, SkillSyncMode};
+use crate::model::{AgentId, LanguageMode, McpCatalog, ProfilePreset, SkillSyncMode, ThemeMode};
 use crate::paths::LoomContext;
 use crate::skill_library::{
     install_missing, prepare_git_install, prepare_install, PreparedInstall,
@@ -47,6 +47,11 @@ struct SharedRules {
 struct SharedHub {
     agents_enabled: BTreeMap<AgentId, bool>,
     skill_sync_mode: SkillSyncMode,
+    /// 旧同步包没有该字段，拉取时沿用本机主题。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    theme: Option<ThemeMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    language: Option<LanguageMode>,
     profiles: BTreeMap<String, ProfilePreset>,
     active_profile: Option<String>,
 }
@@ -264,6 +269,8 @@ impl SyncBundle {
                     .map(|a| (a, disk.agent(a).enabled))
                     .collect(),
                 skill_sync_mode: disk.skill_sync_mode,
+                theme: Some(disk.theme),
+                language: Some(disk.language),
                 profiles: disk.profiles,
                 active_profile: disk.active_profile,
             },
@@ -335,6 +342,8 @@ impl SyncBundle {
             rules_changes,
             mcp_changes: changed(&local_mcp.servers, &mcp.servers),
             scene_changes,
+            theme_change: self.hub.theme.filter(|mode| *mode != local_hub.theme),
+            language_change: self.hub.language.filter(|mode| *mode != local_hub.language),
             installed: vec![],
             installable: vec![],
             unavailable: vec![],
@@ -455,6 +464,12 @@ impl SyncBundle {
                 hub.agents.entry(*agent).or_default().enabled = *enabled;
             }
             hub.skill_sync_mode = self.hub.skill_sync_mode;
+            if let Some(theme) = self.hub.theme {
+                hub.theme = theme;
+            }
+            if let Some(language) = self.hub.language {
+                hub.language = language;
+            }
             hub.profiles = self.hub.profiles.clone();
             hub.active_profile = self.hub.active_profile.clone();
             hub.skills = self
@@ -528,6 +543,8 @@ pub struct PullPreview {
     pub rules_changes: usize,
     pub mcp_changes: usize,
     pub scene_changes: usize,
+    pub theme_change: Option<ThemeMode>,
+    pub language_change: Option<LanguageMode>,
     pub installed: Vec<SkillManifest>,
     pub installable: Vec<SkillManifest>,
     pub unavailable: Vec<SkillManifest>,

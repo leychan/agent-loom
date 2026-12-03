@@ -11,7 +11,8 @@ import { api } from "../lib/api";
 import { useApp } from "../lib/app-context";
 import { useHub } from "../lib/hooks";
 import { AGENTS, type AgentId, type LocalRuleInfo, type RulePreview } from "../lib/types";
-import { AgentChip, Badge, Button, Card, Empty, Loading, PageHeader } from "../components/ui";
+import { agentColors, AgentChip, Badge, Button, Card, Empty, Loading, PageHeader } from "../components/ui";
+import { useI18n } from "../lib/i18n";
 import { DiffView } from "../components/DiffView";
 
 type RulesMode = "library" | "local";
@@ -34,9 +35,10 @@ function splitMerged(text: string): { common: string; override: string | null } 
 
 /** Markdown 预览区 */
 function MdPreview({ text, height = "h-[520px]" }: { text: string; height?: string }) {
+  const { t } = useI18n();
   return (
-    <div className={`md-preview ${height} overflow-auto rounded-lg border border-slate-200 p-4`}>
-      {text.trim() ? <ReactMarkdown remarkPlugins={[remarkGfm]}>{text}</ReactMarkdown> : <div className="text-slate-400">（空）</div>}
+    <div className={`md-preview ${height} overflow-auto rounded-lg border border-slate-200 dark:border-slate-700 p-4`}>
+      {text.trim() ? <ReactMarkdown remarkPlugins={[remarkGfm]}>{text}</ReactMarkdown> : <div className="text-slate-400">{t("（空）")}</div>}
     </div>
   );
 }
@@ -49,6 +51,7 @@ type Target = "common" | AgentId;
 type ViewMode = "edit" | "preview" | "merged" | "diff";
 
 function LibraryRules({ agents, onSwitchLocal }: { agents: AgentMeta[]; onSwitchLocal: () => void }) {
+  const { t } = useI18n();
   const { toast, refreshKey, refresh, navigate } = useApp();
   const [loaded, setLoaded] = useState(false);
   // 磁盘上的已保存内容
@@ -115,7 +118,7 @@ function LibraryRules({ agents, onSwitchLocal }: { agents: AgentMeta[]; onSwitch
         if (dirty.of(a.id)) await api.saveRule(a.id, draft.overrides[a.id] ?? "");
       }
       setSaved({ common: draft.common, overrides: { ...draft.overrides } });
-      toast("success", "规则已保存到真源目录（尚未同步到各 Agent）");
+      toast("success", t("规则已保存到真源目录（尚未同步到各 Agent）"));
       refresh();
     } catch (e) {
       toast("error", (e as Error).message);
@@ -130,26 +133,26 @@ function LibraryRules({ agents, onSwitchLocal }: { agents: AgentMeta[]; onSwitch
   const libraryEmpty = !saved.common.trim() && Object.values(saved.overrides).every((v) => !(v ?? "").trim());
 
   const tabs: { id: ViewMode; label: string }[] = [
-    { id: "edit", label: "编辑" },
-    { id: "preview", label: "预览" },
-    { id: "merged", label: "合并结果" },
-    { id: "diff", label: "与本机 Diff" },
+    { id: "edit", label: t("编辑") },
+    { id: "preview", label: t("预览") },
+    { id: "merged", label: t("合并结果") },
+    { id: "diff", label: t("与本机 Diff") },
   ];
 
   return (
     <div>
       {libraryEmpty && (
-        <div className="mb-3 flex items-center gap-2 rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-800">
+        <div className="mb-3 flex items-center gap-2 rounded-lg bg-sky-50 dark:bg-sky-950/50 px-3 py-2 text-sm text-sky-800 dark:text-sky-300">
           <Info className="h-4 w-4 shrink-0" />
-          总库规则还是空的：可以
+          {t("总库规则还是空的：可以")}
           <button className="font-medium underline" onClick={() => navigate("import", { startImport: true })}>
-            扫描导入本机规则
+            {t("扫描导入本机规则")}
           </button>
-          ，或切换到
+          {t("，或切换到")}
           <button className="font-medium underline" onClick={onSwitchLocal}>
-            本机文件直编
+            {t("本机文件直编")}
           </button>
-          直接修改某个 Agent 的规则文件。
+          {t("直接修改某个 Agent 的规则文件。")}
         </div>
       )}
       <div className="flex gap-4">
@@ -157,22 +160,22 @@ function LibraryRules({ agents, onSwitchLocal }: { agents: AgentMeta[]; onSwitch
         <Card className="w-56 shrink-0 p-2">
           <button
             onClick={() => setTarget("common")}
-            className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm ${target === "common" ? "bg-indigo-50 font-medium text-indigo-700" : "text-slate-600 hover:bg-slate-50"}`}
+            className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm ${target === "common" ? "bg-indigo-50 dark:bg-indigo-950/60 font-medium text-indigo-700 dark:text-indigo-300" : "text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/70"}`}
           >
-            公共规则 {dirty.of("common") && <span className="h-2 w-2 rounded-full bg-amber-500" />}
+            {t("公共规则")} {dirty.of("common") && <span className="h-2 w-2 rounded-full bg-amber-500" />}
           </button>
-          <div className="mt-2 px-3 pb-1 pt-2 text-xs font-medium text-slate-400">专属补充</div>
-          {agents.length === 0 && <div className="px-3 py-2 text-xs text-slate-400">没有已启用的 Agent</div>}
+          <div className="mt-2 px-3 pb-1 pt-2 text-xs font-medium text-slate-400">{t("专属补充")}</div>
+          {agents.length === 0 && <div className="px-3 py-2 text-xs text-slate-400">{t("没有已启用的 Agent")}</div>}
           {agents.map((a) => (
             <button
               key={a.id}
               onClick={() => setTarget(a.id)}
-              className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm ${target === a.id ? "bg-indigo-50 font-medium text-indigo-700" : "text-slate-600 hover:bg-slate-50"}`}
+              className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm ${target === a.id ? "bg-indigo-50 dark:bg-indigo-950/60 font-medium text-indigo-700 dark:text-indigo-300" : "text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/70"}`}
             >
-              <span className="h-2 w-2 rounded-full" style={{ background: a.color }} />
+              <span className="agent-accent h-2 w-2 rounded-full bg-current" style={agentColors(a)} />
               {a.name}
               <span className="ml-auto flex items-center gap-1">
-                {(draft.overrides[a.id] ?? "").trim() && <Badge>有</Badge>}
+                {(draft.overrides[a.id] ?? "").trim() && <Badge>{t("有")}</Badge>}
                 {dirty.of(a.id) && <span className="h-2 w-2 rounded-full bg-amber-500" />}
               </span>
             </button>
@@ -181,20 +184,20 @@ function LibraryRules({ agents, onSwitchLocal }: { agents: AgentMeta[]; onSwitch
 
         {/* 右侧：编辑区 */}
         <Card className="flex min-w-0 flex-1 flex-col">
-          <div className="flex items-center gap-1 border-b border-slate-200 px-3 py-2">
+          <div className="flex items-center gap-1 border-b border-slate-200 dark:border-slate-700 px-3 py-2">
             {tabs.map((t) => (
               <button
                 key={t.id}
                 onClick={() => setMode(t.id)}
-                className={`rounded-md px-3 py-1.5 text-sm ${mode === t.id ? "bg-slate-800 text-white" : "text-slate-600 hover:bg-slate-100"}`}
+                className={`rounded-md px-3 py-1.5 text-sm ${mode === t.id ? "bg-slate-800 dark:bg-slate-700 text-white" : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"}`}
               >
                 {t.label}
               </button>
             ))}
             {(mode === "merged" || mode === "diff") && agents.length > 0 && (
-              <div className="ml-auto flex items-center gap-2 text-sm text-slate-500">
-                目标 Agent
-                <select className="rounded-md border border-slate-300 px-2 py-1 text-sm" value={previewAgent} onChange={(e) => setPreviewAgent(e.target.value as AgentId)}>
+              <div className="ml-auto flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
+                {t("目标 Agent")}
+                <select className="rounded-md border border-slate-300 dark:border-slate-600 px-2 py-1 text-sm" value={previewAgent} onChange={(e) => setPreviewAgent(e.target.value as AgentId)}>
                   {agents.map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.name}
@@ -204,43 +207,43 @@ function LibraryRules({ agents, onSwitchLocal }: { agents: AgentMeta[]; onSwitch
               </div>
             )}
             <Button className="ml-auto" size="sm" variant="primary" onClick={save} loading={saving} disabled={!dirty.any}>
-              <Save className="h-3.5 w-3.5" /> 保存{dirty.any ? "（有未保存修改）" : ""}
+              <Save className="h-3.5 w-3.5" /> {t("保存")}{dirty.any ? t("（有未保存修改）") : ""}
             </Button>
           </div>
 
           <div className="min-h-[520px] flex-1 p-3">
             {mode === "edit" && (
               <textarea
-                className="code h-[520px] w-full resize-none rounded-lg border border-slate-200 p-3 text-sm leading-6 focus:border-indigo-400 focus:outline-none"
+                className="code h-[520px] w-full resize-none rounded-lg border border-slate-200 dark:border-slate-700 p-3 text-sm leading-6 focus:border-indigo-400 focus:outline-none"
                 value={text}
                 spellCheck={false}
                 onChange={(e) => setText(e.target.value)}
                 placeholder={
                   target === "common"
-                    ? "在这里编写所有 Agent 共享的规则（Markdown）…"
-                    : `在这里编写只给 ${AGENTS.find((a) => a.id === target)?.name} 的补充规则；留空表示无专属补充。`
+                    ? t("在这里编写所有 Agent 共享的规则（Markdown）…")
+                    : t("在这里编写只给 {0} 的补充规则；留空表示无专属补充。", AGENTS.find((a) => a.id === target)?.name)
                 }
               />
             )}
             {mode === "preview" && <MdPreview text={text} />}
-            {(mode === "merged" || mode === "diff") && agents.length === 0 && <Empty>没有已启用的 Agent，请先到「设置」页启用。</Empty>}
+            {(mode === "merged" || mode === "diff") && agents.length === 0 && <Empty>{t("没有已启用的 Agent，请先到「设置」页启用。")}</Empty>}
             {mode === "merged" && agents.length > 0 && (
               <div>
-                <div className="mb-2 flex items-center gap-2 text-xs text-slate-500">
-                  <AgentChip id={previewAgent} /> 最终写入：<code className="font-mono">{preview?.target_path}</code>
+                <div className="mb-2 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                  <AgentChip id={previewAgent} /> {t("最终写入：")}<code className="font-mono">{preview?.target_path}</code>
                 </div>
-                <pre className="h-[490px] overflow-auto whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-5 text-slate-700">
-                  {preview ? preview.merged || "（合并结果为空，同步时会跳过规则文件）" : "计算中…"}
+                <pre className="h-[490px] overflow-auto whitespace-pre-wrap rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 p-3 text-xs leading-5 text-slate-700 dark:text-slate-200">
+                  {preview ? preview.merged || t("（合并结果为空，同步时会跳过规则文件）") : t("计算中…")}
                 </pre>
               </div>
             )}
             {mode === "diff" && agents.length > 0 && (
               <div>
-                <div className="mb-2 flex items-center gap-2 text-xs text-slate-500">
-                  <AgentChip id={previewAgent} /> 本机文件 <code className="font-mono">{preview?.target_path}</code>
-                  {preview && preview.current === null && <Badge tone="green">文件不存在，将新建</Badge>}
+                <div className="mb-2 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                  <AgentChip id={previewAgent} /> {t("本机文件")} <code className="font-mono">{preview?.target_path}</code>
+                  {preview && preview.current === null && <Badge tone="green">{t("文件不存在，将新建")}</Badge>}
                 </div>
-                {preview ? <DiffView diff={preview.diff} maxHeight="max-h-[490px]" /> : <Loading text="计算中…" />}
+                {preview ? <DiffView diff={preview.diff} maxHeight="max-h-[490px]" /> : <Loading text={t("计算中…")} />}
               </div>
             )}
           </div>
@@ -256,15 +259,17 @@ function LibraryRules({ agents, onSwitchLocal }: { agents: AgentMeta[]; onSwitch
 
 /** 文件状态标签：存在 / 未创建 / 软链 */
 function FileStatus({ info }: { info: LocalRuleInfo }) {
+  const { t } = useI18n();
   return (
     <span className="flex flex-wrap gap-1">
-      {info.exists ? <Badge tone="green">存在</Badge> : <Badge>未创建</Badge>}
-      {info.isSymlink && <Badge tone="violet">软链</Badge>}
+      {info.exists ? <Badge tone="green">{t("存在")}</Badge> : <Badge>{t("未创建")}</Badge>}
+      {info.isSymlink && <Badge tone="violet">{t("软链")}</Badge>}
     </span>
   );
 }
 
 function LocalRules({ agents }: { agents: AgentMeta[] }) {
+  const { t } = useI18n();
   const { toast, refresh } = useApp();
   const [infos, setInfos] = useState<Partial<Record<AgentId, LocalRuleInfo>>>({});
   const [selected, setSelected] = useState<AgentId | null>(agents[0]?.id ?? null);
@@ -302,7 +307,7 @@ function LocalRules({ agents }: { agents: AgentMeta[] }) {
 
   const choose = (id: AgentId) => {
     if (id === selected) return;
-    if (dirty && !window.confirm("当前文件有未保存的修改，切换后将丢失，确定切换吗？")) return;
+    if (dirty && !window.confirm(t("当前文件有未保存的修改，切换后将丢失，确定切换吗？"))) return;
     setSelected(id);
     const cached = infos[id];
     if (cached) {
@@ -315,7 +320,7 @@ function LocalRules({ agents }: { agents: AgentMeta[] }) {
 
   const reload = () => {
     if (!selected) return;
-    if (dirty && !window.confirm("重新读取会丢弃未保存的修改，确定吗？")) return;
+    if (dirty && !window.confirm(t("重新读取会丢弃未保存的修改，确定吗？"))) return;
     loadOne(selected, true).catch((e) => toast("error", (e as Error).message));
   };
 
@@ -323,15 +328,15 @@ function LocalRules({ agents }: { agents: AgentMeta[] }) {
     if (!selected || !info) return;
     const doUnlink = info.isSymlink && unlink;
     const msg = doUnlink
-      ? `将断开软链接，把 ${info.displayPath} 保存为独立文件（原目标 ${info.symlinkTargetDisplay} 不受影响）。\n保存前会自动备份，确定吗？`
+      ? t("将断开软链接，把 {0} 保存为独立文件（原目标 {1} 不受影响）。\n保存前会自动备份，确定吗？", info.displayPath, info.symlinkTargetDisplay)
       : info.isSymlink
-        ? `${info.displayPath} 是软链接，保存会写入其指向的 ${info.symlinkTargetDisplay}（共享该文件的其他 Agent 也会看到变化）。\n保存前会自动备份，确定吗？`
-        : `将直接写入 ${info.displayPath}，保存前会自动备份，确定吗？`;
+        ? t("{0} 是软链接，保存会写入其指向的 {1}（共享该文件的其他 Agent 也会看到变化）。\n保存前会自动备份，确定吗？", info.displayPath, info.symlinkTargetDisplay)
+        : t("将直接写入 {0}，保存前会自动备份，确定吗？", info.displayPath);
     if (!window.confirm(msg)) return;
     setSaving(true);
     try {
       const r = await api.saveAgentLocalRule(selected, draft, doUnlink);
-      toast("success", `已保存 ${r.displayPath}${r.unlinked ? "（已断开软链）" : ""}，备份编号：${r.backupId}`);
+      toast("success", t("已保存 {0}{1}，备份编号：{2}", r.displayPath, r.unlinked ? t("（已断开软链）") : "", r.backupId));
       await loadOne(selected, true);
       refresh();
     } catch (e) {
@@ -347,39 +352,39 @@ function LocalRules({ agents }: { agents: AgentMeta[] }) {
     const parts = splitMerged(draft);
     const content = kind === "common" ? parts.common : parts.override ?? draft;
     const name = AGENTS.find((a) => a.id === selected)?.name;
-    const where = kind === "common" ? "总库公共规则" : `${name} 的专属补充`;
-    if (!window.confirm(`将用编辑器中的内容覆盖「${where}」（保存到 ~/.agent-loom，不会立即同步到各 Agent），确定吗？`)) return;
+    const where = kind === "common" ? t("总库公共规则") : t("{0} 的专属补充", name);
+    if (!window.confirm(t("将用编辑器中的内容覆盖「{0}」（保存到 ~/.agent-loom，不会立即同步到各 Agent），确定吗？", where))) return;
     try {
       await api.saveRule(kind === "common" ? null : selected, content);
-      toast("success", `已复制到${where}`);
+      toast("success", t("已复制到{0}", where));
       refresh();
     } catch (e) {
       toast("error", (e as Error).message);
     }
   };
 
-  if (agents.length === 0) return <Empty>没有已启用的 Agent，请先到「设置」页启用。</Empty>;
+  if (agents.length === 0) return <Empty>{t("没有已启用的 Agent，请先到「设置」页启用。")}</Empty>;
 
   return (
     <div className="flex gap-4">
       {/* 左侧：已启用 Agent 及其真实路径与状态 */}
       <Card className="w-72 shrink-0 p-2">
-        <div className="px-3 pb-1 pt-1 text-xs font-medium text-slate-400">已启用的 Agent</div>
+        <div className="px-3 pb-1 pt-1 text-xs font-medium text-slate-400">{t("已启用的 Agent")}</div>
         {agents.map((a) => {
           const i = infos[a.id];
           return (
             <button
               key={a.id}
               onClick={() => choose(a.id)}
-              className={`w-full rounded-lg px-3 py-2 text-left ${selected === a.id ? "bg-indigo-50" : "hover:bg-slate-50"}`}
+              className={`w-full rounded-lg px-3 py-2 text-left ${selected === a.id ? "bg-indigo-50 dark:bg-indigo-950/60" : "hover:bg-slate-50 dark:hover:bg-slate-800/70"}`}
             >
-              <div className={`flex items-center gap-2 text-sm ${selected === a.id ? "font-medium text-indigo-700" : "text-slate-700"}`}>
-                <span className="h-2 w-2 rounded-full" style={{ background: a.color }} />
+              <div className={`flex items-center gap-2 text-sm ${selected === a.id ? "font-medium text-indigo-700 dark:text-indigo-300" : "text-slate-700 dark:text-slate-200"}`}>
+                <span className="agent-accent h-2 w-2 rounded-full bg-current" style={agentColors(a)} />
                 {a.name}
                 <span className="ml-auto">{i && <FileStatus info={i} />}</span>
               </div>
               <div className="mt-0.5 truncate pl-4 font-mono text-[11px] text-slate-400" title={i?.displayPath}>
-                {i?.displayPath ?? "读取中…"}
+                {i?.displayPath ?? t("读取中…")}
               </div>
             </button>
           );
@@ -391,69 +396,69 @@ function LocalRules({ agents }: { agents: AgentMeta[] }) {
         {loading && !info && <Loading />}
         {info && (
           <>
-            <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-3 py-2">
+            <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-700 px-3 py-2">
               {(["edit", "preview"] as const).map((v) => (
                 <button
                   key={v}
                   onClick={() => setView(v)}
-                  className={`rounded-md px-3 py-1.5 text-sm ${view === v ? "bg-slate-800 text-white" : "text-slate-600 hover:bg-slate-100"}`}
+                  className={`rounded-md px-3 py-1.5 text-sm ${view === v ? "bg-slate-800 dark:bg-slate-700 text-white" : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"}`}
                 >
-                  {v === "edit" ? "编辑" : "预览"}
+                  {v === "edit" ? t("编辑") : t("预览")}
                 </button>
               ))}
-              <code className="ml-2 truncate font-mono text-xs text-slate-500">{info.displayPath}</code>
+              <code className="ml-2 truncate font-mono text-xs text-slate-500 dark:text-slate-400">{info.displayPath}</code>
               <FileStatus info={info} />
-              {dirty && <Badge tone="yellow">未保存</Badge>}
+              {dirty && <Badge tone="yellow">{t("未保存")}</Badge>}
               <div className="ml-auto flex items-center gap-1.5">
-                <Button size="sm" variant="ghost" onClick={reload} title="重新读取磁盘内容">
+                <Button size="sm" variant="ghost" onClick={reload} title={t("重新读取磁盘内容")}>
                   <RefreshCw className="h-3.5 w-3.5" />
                 </Button>
-                <Button size="sm" onClick={() => copyToLibrary("common")} title="把当前内容保存为总库公共规则">
-                  <Copy className="h-3.5 w-3.5" /> 复制到总库公共规则
+                <Button size="sm" onClick={() => copyToLibrary("common")} title={t("把当前内容保存为总库公共规则")}>
+                  <Copy className="h-3.5 w-3.5" /> {t("复制到总库公共规则")}
                 </Button>
-                <Button size="sm" onClick={() => copyToLibrary("override")} title="把当前内容保存为该 Agent 的专属补充">
-                  <Copy className="h-3.5 w-3.5" /> 复制到该 Agent 专属补充
+                <Button size="sm" onClick={() => copyToLibrary("override")} title={t("把当前内容保存为该 Agent 的专属补充")}>
+                  <Copy className="h-3.5 w-3.5" /> {t("复制到该 Agent 专属补充")}
                 </Button>
                 <Button size="sm" variant="primary" onClick={save} loading={saving} disabled={!dirty && !(info.isSymlink && unlink)}>
-                  <Save className="h-3.5 w-3.5" /> 保存（自动备份）
+                  <Save className="h-3.5 w-3.5" /> {t("保存（自动备份）")}
                 </Button>
               </div>
             </div>
 
             {info.isSymlink && (
-              <div className="mx-3 mt-3 rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-sm text-violet-800">
+              <div className="mx-3 mt-3 rounded-lg border border-violet-200 dark:border-violet-800/70 bg-violet-50 dark:bg-violet-950/50 px-3 py-2 text-sm text-violet-800 dark:text-violet-300">
                 <div className="flex items-center gap-1.5">
                   <Link2 className="h-4 w-4" />
-                  该文件是软链接，指向 <code className="font-mono">{info.symlinkTargetDisplay ?? "（无法解析）"}</code>
-                  {!info.exists && <span className="text-rose-600">（目标不存在）</span>}
+                  {t("该文件是软链接，指向")} <code className="font-mono">{info.symlinkTargetDisplay ?? t("（无法解析）")}</code>
+                  {!info.exists && <span className="text-rose-600 dark:text-rose-300">{t("（目标不存在）")}</span>}
                 </div>
-                <div className="mt-1 text-xs text-violet-700">默认保存会写入被指向的目标文件，共享该文件的其他 Agent 也会受影响。</div>
+                <div className="mt-1 text-xs text-violet-700 dark:text-violet-300">{t("默认保存会写入被指向的目标文件，共享该文件的其他 Agent 也会受影响。")}</div>
                 <label className="mt-1.5 flex cursor-pointer items-center gap-2 text-xs font-medium">
                   <input type="checkbox" className="accent-violet-600" checked={unlink} onChange={(e) => setUnlink(e.target.checked)} />
-                  断开软链并保存为独立文件（原目标文件保持不变，可在备份页回滚恢复软链）
+                  {t("断开软链并保存为独立文件（原目标文件保持不变，可在备份页回滚恢复软链）")}
                 </label>
               </div>
             )}
             {!info.exists && !info.isSymlink && (
-              <div className="mx-3 mt-3 flex items-center gap-1.5 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">
-                <AlertTriangle className="h-3.5 w-3.5" /> 文件尚未创建，保存时会自动创建（包括缺失的父目录）。
+              <div className="mx-3 mt-3 flex items-center gap-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 px-3 py-2 text-xs text-slate-500 dark:text-slate-400">
+                <AlertTriangle className="h-3.5 w-3.5" /> {t("文件尚未创建，保存时会自动创建（包括缺失的父目录）。")}
               </div>
             )}
 
             <div className="flex-1 p-3">
               {view === "edit" ? (
                 <textarea
-                  className="code h-[500px] w-full resize-none rounded-lg border border-slate-200 p-3 text-sm leading-6 focus:border-indigo-400 focus:outline-none"
+                  className="code h-[500px] w-full resize-none rounded-lg border border-slate-200 dark:border-slate-700 p-3 text-sm leading-6 focus:border-indigo-400 focus:outline-none"
                   value={draft}
                   spellCheck={false}
                   onChange={(e) => setDraft(e.target.value)}
-                  placeholder="在这里直接编辑该 Agent 的规则文件（Markdown）…"
+                  placeholder={t("在这里直接编辑该 Agent 的规则文件（Markdown）…")}
                 />
               ) : (
                 <MdPreview text={draft} height="h-[500px]" />
               )}
               <div className="mt-1.5 text-xs text-slate-400">
-                提示：直编只修改本机文件，不会改动总库；若之后执行「预览并同步」，总库规则会覆盖这里的修改（同步前同样会自动备份）。
+                {t("提示：直编只修改本机文件，不会改动总库；若之后执行「预览并同步」，总库规则会覆盖这里的修改（同步前同样会自动备份）。")}
               </div>
             </div>
           </>
@@ -468,27 +473,28 @@ function LocalRules({ agents }: { agents: AgentMeta[] }) {
 // ===========================================================================
 
 export default function RulesPage() {
+  const { t } = useI18n();
   const { enabledAgents, hub } = useHub();
   const [mode, setMode] = useState<RulesMode>("library");
 
   return (
     <div>
       <PageHeader
-        title="规则管理"
+        title={t("规则管理")}
         desc={
           mode === "library"
-            ? "公共规则会分发给所有已启用的 Agent；专属补充只追加到对应 Agent 的规则文件末尾。"
-            : "直接读写各 Agent 的本机规则文件；每次保存前都会自动备份，可在「导入与备份」页一键回滚。"
+            ? t("公共规则会分发给所有已启用的 Agent；专属补充只追加到对应 Agent 的规则文件末尾。")
+            : t("直接读写各 Agent 的本机规则文件；每次保存前都会自动备份，可在「导入与备份」页一键回滚。")
         }
         actions={
-          <div className="flex gap-1 rounded-lg bg-slate-100 p-1 text-sm">
+          <div className="flex gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 p-1 text-sm">
             {(
               [
-                ["library", "总库规则（公共 + 专属补充）"],
-                ["local", "本机文件直编"],
+                ["library", t("总库规则（公共 + 专属补充）")],
+                ["local", t("本机文件直编")],
               ] as [RulesMode, string][]
             ).map(([m, label]) => (
-              <button key={m} onClick={() => setMode(m)} className={`rounded-md px-3 py-1.5 ${mode === m ? "bg-white font-medium text-indigo-700 shadow" : "text-slate-500 hover:text-slate-700"}`}>
+              <button key={m} onClick={() => setMode(m)} className={`rounded-md px-3 py-1.5 ${mode === m ? "bg-white dark:bg-slate-900 font-medium text-indigo-700 dark:text-indigo-300 shadow" : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"}`}>
                 {label}
               </button>
             ))}

@@ -8,7 +8,7 @@
 //! 以后要支持新的 Agent，只需新增一个实现该 trait 的结构体，并加入 [`all_adapters`]。
 //! 用户在 hub.json 中写的路径覆盖会优先于适配器的默认路径（见 [`AgentAdapter::resolve`]）。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -60,6 +60,11 @@ pub trait AgentAdapter: Send + Sync {
     /// 默认主 MCP 配置文件（路径 + 格式）。
     fn default_mcp(&self, ctx: &LoomContext) -> (PathBuf, McpFormat);
 
+    /// 通常沿用默认格式，少数 Agent 根据覆盖路径选择格式。
+    fn mcp_format(&self, _path: &Path, default: McpFormat) -> McpFormat {
+        default
+    }
+
     /// 额外的可选 MCP 目标（默认无）。
     fn extra_mcp_targets(&self, _ctx: &LoomContext) -> Vec<McpTarget> {
         Vec::new()
@@ -87,14 +92,22 @@ pub trait AgentAdapter: Send + Sync {
             .map(|p| ctx.expand(p))
             .unwrap_or(default_mcp);
         let mut mcp = vec![McpTarget {
+            format: self.mcp_format(&main_mcp, format),
             path: main_mcp,
-            format,
             optional: false,
         }];
         mcp.extend(self.extra_mcp_targets(ctx));
+        let mut detect_paths = self.detect_paths(ctx);
+        // 自定义配置已存在时，即使默认目录不存在，也可识别并同步。
+        detect_paths.extend(
+            [&settings.rules_path, &settings.skills_dir, &settings.mcp_path]
+                .into_iter()
+                .flatten()
+                .map(|path| ctx.expand(path)),
+        );
         AgentPaths {
             agent: self.id(),
-            detect_paths: self.detect_paths(ctx),
+            detect_paths,
             rules,
             skills,
             mcp,
@@ -160,6 +173,30 @@ impl AgentAdapter for CodexAdapter {
 /// Skills 默认 `~/.agents/skills/`；MCP 写入 `settings.json#mcpServers`。
 pub struct GeminiAdapter;
 
+/// 多个规则文件名优先采用 AGENTS.md，否则选择第一个有效名称。
+fn context_filename(value: &Value) -> Option<&str> {
+    match value {
+        Value::String(name) => Some(name.trim()).filter(|name| !name.is_empty()),
+        Value::Array(items) => {
+            let mut names = items.iter().filter_map(Value::as_str).map(str::trim).filter(|name| !name.is_empty());
+            let first = names.next()?;
+            if first == "AGENTS.md" || names.any(|name| name == "AGENTS.md") {
+                Some("AGENTS.md")
+            } else {
+                Some(first)
+            }
+        }
+        _ => None,
+    }
+}
+
+fn configured_rules_file(settings_path: &Path, keys: &[&str]) -> Option<PathBuf> {
+    let text = read_text_opt(settings_path).ok()??;
+    let settings = jsonc::parse(&text).ok()?;
+    let name = keys.iter().filter_map(|key| settings.pointer(key)).find_map(context_filename)?;
+    Some(settings_path.parent()?.join(name))
+}
+
 impl GeminiAdapter {
     /// 规则文件解析顺序：
     /// 1. `settings.json` 中 `context.fileName`（字符串，或数组中优先 `AGENTS.md`，否则取第一个）；
@@ -167,22 +204,8 @@ impl GeminiAdapter {
     /// 3. 否则回落到 Gemini 默认的 `GEMINI.md`。
     pub fn resolve_rules_file(ctx: &LoomContext) -> PathBuf {
         let dir = ctx.agent_home.join(".gemini");
-        if let Ok(Some(text)) = read_text_opt(&dir.join("settings.json")) {
-            if let Ok(v) = jsonc::parse(&text) {
-                match v.pointer("/context/fileName") {
-                    Some(Value::String(s)) if !s.trim().is_empty() => return dir.join(s.trim()),
-                    Some(Value::Array(arr)) => {
-                        let names: Vec<&str> = arr.iter().filter_map(Value::as_str).collect();
-                        if names.contains(&"AGENTS.md") {
-                            return dir.join("AGENTS.md");
-                        }
-                        if let Some(first) = names.first() {
-                            return dir.join(first);
-                        }
-                    }
-                    _ => {}
-                }
-            }
+        if let Some(path) = configured_rules_file(&dir.join("settings.json"), &["/context/fileName"]) {
+            return path;
         }
         if dir.join("AGENTS.md").exists() {
             dir.join("AGENTS.md")
@@ -284,6 +307,72 @@ impl AgentAdapter for OpencodeAdapter {
     }
 }
 
+/// 新增 Agent 均从用户主目录解析，Path::join 负责各平台的路径分隔符。
+struct HomeJsonAdapter {
+    id: AgentId,
+    root: &'static str,
+    rules: &'static str,
+    mcp: &'static str,
+    format: McpFormat,
+}
+
+impl HomeJsonAdapter {
+    fn new(id: AgentId, root: &'static str, rules: &'static str, mcp: &'static str, format: McpFormat) -> Self {
+        Self { id, root, rules, mcp, format }
+    }
+
+    fn root_dir(&self, ctx: &LoomContext) -> PathBuf {
+        let home_env = match self.id {
+            AgentId::Deepseek => Some("DSH_HOME"),
+            AgentId::Kimi => Some("KIMI_CODE_HOME"),
+            _ => None,
+        };
+        ctx.agent_root(self.root, home_env)
+    }
+}
+
+impl AgentAdapter for HomeJsonAdapter {
+    fn id(&self) -> AgentId {
+        self.id
+    }
+
+    fn default_rules_path(&self, ctx: &LoomContext) -> PathBuf {
+        let root = self.root_dir(ctx);
+        if self.id == AgentId::Qwen {
+            // Qwen 新版使用嵌套字段，旧版使用顶层字段。路径覆盖仍由 resolve 优先处理。
+            if let Some(path) = configured_rules_file(
+                &root.join(self.mcp),
+                &["/context/fileName", "/contextFileName"],
+            ) {
+                return path;
+            }
+        }
+        root.join(self.rules)
+    }
+
+    fn default_skills_dir(&self, ctx: &LoomContext) -> PathBuf {
+        self.root_dir(ctx).join("skills")
+    }
+
+    fn default_mcp(&self, ctx: &LoomContext) -> (PathBuf, McpFormat) {
+        (self.root_dir(ctx).join(self.mcp), self.format)
+    }
+
+    fn mcp_format(&self, path: &Path, default: McpFormat) -> McpFormat {
+        let extension = path.extension().and_then(|ext| ext.to_str()).unwrap_or_default();
+        if self.id == AgentId::Deepseek
+            && (extension.eq_ignore_ascii_case("json") || extension.eq_ignore_ascii_case("jsonc"))
+        {
+            return McpFormat::ClaudeJson;
+        }
+        default
+    }
+
+    fn detect_paths(&self, ctx: &LoomContext) -> Vec<PathBuf> {
+        vec![self.root_dir(ctx)]
+    }
+}
+
 // ---------------------------------------------------------------------------
 // 注册表
 // ---------------------------------------------------------------------------
@@ -296,6 +385,21 @@ pub fn adapter(id: AgentId) -> Box<dyn AgentAdapter> {
         AgentId::Gemini => Box::new(GeminiAdapter),
         AgentId::Antigravity => Box::new(AntigravityAdapter),
         AgentId::Opencode => Box::new(OpencodeAdapter),
+        AgentId::Cursor => Box::new(HomeJsonAdapter::new(id, ".cursor", "AGENTS.md", "mcp.json", McpFormat::UrlJson)),
+        AgentId::Windsurf => Box::new(HomeJsonAdapter::new(id, ".codeium/windsurf", "memories/global_rules.md", "mcp_config.json", McpFormat::AntigravityJson)),
+        AgentId::Copilot => Box::new(HomeJsonAdapter::new(id, ".copilot", "copilot-instructions.md", "mcp-config.json", McpFormat::CopilotJson)),
+        AgentId::Cline => Box::new(HomeJsonAdapter::new(id, ".cline", "rules/agent-loom.md", "data/settings/cline_mcp_settings.json", McpFormat::ClineJson)),
+        AgentId::Kiro => Box::new(HomeJsonAdapter::new(id, ".kiro", "steering/agent-loom.md", "settings/mcp.json", McpFormat::UrlJson)),
+        AgentId::Qwen => Box::new(HomeJsonAdapter::new(id, ".qwen", "QWEN.md", "settings.json", McpFormat::GeminiJson)),
+        AgentId::Deepseek => Box::new(HomeJsonAdapter::new(
+            id, ".dsh", "AGENTS.md", "profiles/default/cordis.patch.yml", McpFormat::DeepseekYaml,
+        )),
+        AgentId::Zcode => Box::new(HomeJsonAdapter::new(
+            id, ".zcode", "AGENTS.md", "cli/config.json", McpFormat::ZcodeJson,
+        )),
+        AgentId::Kimi => Box::new(HomeJsonAdapter::new(
+            id, ".kimi-code", "AGENTS.md", "mcp.json", McpFormat::ClaudeJson,
+        )),
     }
 }
 

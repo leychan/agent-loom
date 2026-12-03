@@ -15,6 +15,14 @@ fn env_overrides_loom_home_and_agent_home() {
     let tmp = TempDir::new().unwrap();
     // 本测试进程中只有这一个测试读写这些环境变量
     std::env::set_var("AGENT_LOOM_HOME", tmp.path().join("loom"));
+    std::env::remove_var("AGENT_LOOM_AGENT_HOME");
+    std::env::set_var("DSH_HOME", tmp.path().join("dsh"));
+    std::env::set_var("KIMI_CODE_HOME", tmp.path().join("kimi"));
+    let runtime = LoomContext::from_env().unwrap();
+    let settings = AgentSettings::default();
+    assert_eq!(resolve_paths(&runtime, AgentId::Deepseek, &settings).rules, tmp.path().join("dsh/AGENTS.md"));
+    assert_eq!(resolve_paths(&runtime, AgentId::Kimi, &settings).skills, tmp.path().join("kimi/skills"));
+
     std::env::set_var("AGENT_LOOM_AGENT_HOME", tmp.path().join("home"));
     let ctx = LoomContext::from_env().unwrap();
     assert_eq!(ctx.loom_home, tmp.path().join("loom"));
@@ -22,6 +30,10 @@ fn env_overrides_loom_home_and_agent_home() {
     assert!(ctx.xdg_config_home.is_none(), "沙箱模式不读取 XDG_CONFIG_HOME");
     assert_eq!(ctx.hub_file(), tmp.path().join("loom/hub.json"));
     assert_eq!(ctx.mcp_file(), tmp.path().join("loom/mcp/servers.json"));
+    for ctx in [ctx, LoomContext::new(tmp.path().join("loom"), tmp.path().join("home"))] {
+        assert_eq!(resolve_paths(&ctx, AgentId::Deepseek, &settings).rules, ctx.agent_home.join(".dsh/AGENTS.md"));
+        assert_eq!(resolve_paths(&ctx, AgentId::Kimi, &settings).skills, ctx.agent_home.join(".kimi-code/skills"));
+    }
 }
 
 #[test]

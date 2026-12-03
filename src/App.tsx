@@ -5,15 +5,17 @@ import { listen } from "@tauri-apps/api/event";
 import { CheckCircle2, FileText, Home, Info, Layers, Puzzle, RefreshCw, Server, XCircle, ArchiveRestore, Settings } from "lucide-react";
 import { AppContext, type AppCtx, type ImportBackupTab, type PageId, type Toast } from "./lib/app-context";
 import { api, inTauri } from "./lib/api";
+import { useTheme } from "./lib/theme";
+import { I18nContext, useLanguage } from "./lib/i18n";
 import { SyncPreviewModal } from "./components/SyncPreview";
 import { ProfileControls } from "./components/ProfileControls";
 import { Loading } from "./components/ui";
 import Dashboard from "./pages/Dashboard";
-import RulesPage from "./pages/Rules";
-import SkillsPage from "./pages/Skills";
-import McpPage from "./pages/Mcp";
-import ImportBackupPage from "./pages/ImportBackup";
 
+const RulesPage = lazy(() => import("./pages/Rules"));
+const SkillsPage = lazy(() => import("./pages/Skills"));
+const McpPage = lazy(() => import("./pages/Mcp"));
+const ImportBackupPage = lazy(() => import("./pages/ImportBackup"));
 const SettingsPage = lazy(() => import("./pages/Settings"));
 
 const NAV: { id: PageId; label: string; icon: typeof Home }[] = [
@@ -41,6 +43,10 @@ export default function App() {
     setToasts((t) => [...t, { id, kind, text }]);
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === "error" ? 8000 : 4000);
   }, []);
+  const showPreferenceError = useCallback((message: string) => toast("error", message), [toast]);
+  const { theme, savingTheme, setTheme } = useTheme(refreshKey, showPreferenceError);
+  const i18n = useLanguage(refreshKey, showPreferenceError);
+  const { diagnostic, t } = i18n;
 
   const openSync = useCallback(() => setSyncOpen(true), []);
 
@@ -50,7 +56,7 @@ export default function App() {
     setSwitchingProfile(true);
     try {
       const result = await api.applyProfile(id);
-      toast("success", "场景已切换，备份编号 " + result.backup_id);
+      toast("success", t("场景已切换，备份编号 ") + result.backup_id);
       setRefreshKey((key) => key + 1);
       // 即使旧预览仍在打开，也重新生成当前场景的 Diff。
       setProfileRevision((key) => key + 1);
@@ -63,7 +69,7 @@ export default function App() {
       profileInFlight.current = false;
       setSwitchingProfile(false);
     }
-  }, [openSync, toast]);
+  }, [openSync, toast, t]);
 
   useEffect(() => {
     if (!inTauri()) return;
@@ -104,25 +110,29 @@ export default function App() {
       openSync,
       switchProfile,
       switchingProfile,
+      theme,
+      savingTheme,
+      setTheme,
       toast,
       refreshKey,
       refresh: () => setRefreshKey((k) => k + 1),
     }),
-    [page, pendingImport, openSync, switchProfile, switchingProfile, toast, refreshKey],
+    [page, pendingImport, openSync, switchProfile, switchingProfile, theme, savingTheme, setTheme, toast, refreshKey],
   );
 
   return (
+    <I18nContext.Provider value={i18n}>
     <AppContext.Provider value={ctx}>
       <div className="flex h-full">
         {/* 左侧导航 */}
-        <aside className="flex w-56 shrink-0 flex-col border-r border-slate-200 bg-white">
+        <aside className="flex w-56 shrink-0 flex-col border-r border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950">
           <div className="flex items-center gap-2.5 px-5 py-5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-sky-500 text-white shadow">
               <Layers className="h-5 w-5" />
             </div>
             <div>
-              <div className="text-base font-bold text-slate-800">Agent Loom</div>
-              <div className="text-[11px] text-slate-400">多 Agent 配置统一管理</div>
+              <div className="text-base font-bold text-slate-800 dark:text-slate-100">Agent Loom</div>
+              <div className="text-[11px] text-slate-400">{t("多 Agent 配置统一管理")}</div>
             </div>
           </div>
           <ProfileControls />
@@ -135,11 +145,11 @@ export default function App() {
                   key={n.id}
                   onClick={() => ctx.navigate(n.id)}
                   className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors ${
-                    active ? "bg-indigo-50 font-medium text-indigo-700" : "text-slate-600 hover:bg-slate-50"
+                    active ? "bg-indigo-50 dark:bg-indigo-950/60 font-medium text-indigo-700 dark:text-indigo-300" : "text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/70"
                   }`}
                 >
                   <Icon className="h-4 w-4" />
-                  {n.label}
+                  {t(n.label)}
                 </button>
               );
             })}
@@ -149,7 +159,7 @@ export default function App() {
               onClick={() => setSyncOpen(true)}
               className="flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-700"
             >
-              <RefreshCw className="h-4 w-4" /> 预览并同步
+              <RefreshCw className="h-4 w-4" /> {t("预览并同步")}
             </button>
           </div>
         </aside>
@@ -157,17 +167,19 @@ export default function App() {
         {/* 右侧工作区 */}
         <main className="min-w-0 flex-1 overflow-auto">
           {!inTauri() && (
-            <div className="m-4 flex items-center gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
-              <Info className="h-4 w-4" /> 当前在浏览器中预览界面，数据接口不可用。请使用 <code>pnpm tauri dev</code> 启动桌面应用。
+            <div className="m-4 flex items-center gap-2 rounded-lg bg-amber-50 dark:bg-amber-950/50 p-3 text-sm text-amber-800 dark:text-amber-300">
+              <Info className="h-4 w-4" /> {t("当前在浏览器中预览界面，数据接口不可用。请使用")} <code>pnpm tauri dev</code> {t("启动桌面应用。")}
             </div>
           )}
           <div className="mx-auto max-w-7xl p-6">
+            <Suspense fallback={<Loading />}>
             {page === "dashboard" && <Dashboard />}
             {page === "rules" && <RulesPage />}
             {page === "skills" && <SkillsPage />}
             {page === "mcp" && <McpPage />}
             {page === "import" && <ImportBackupPage tab={importTab} onTabChange={setImportTab} />}
-            {page === "settings" && <Suspense fallback={<Loading />}><SettingsPage /></Suspense>}
+            {page === "settings" && <SettingsPage />}
+            </Suspense>
           </div>
         </main>
       </div>
@@ -180,14 +192,15 @@ export default function App() {
           <div
             key={t.id}
             className={`pointer-events-auto flex items-start gap-2 rounded-xl px-4 py-3 text-sm shadow-lg ${
-              t.kind === "success" ? "bg-emerald-600 text-white" : t.kind === "error" ? "bg-rose-600 text-white" : "bg-slate-800 text-white"
+              t.kind === "success" ? "bg-emerald-600 dark:bg-emerald-800 text-white" : t.kind === "error" ? "bg-rose-600 dark:bg-rose-800 text-white" : "bg-slate-800 dark:bg-slate-700 text-white"
             }`}
           >
             {t.kind === "success" ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /> : t.kind === "error" ? <XCircle className="mt-0.5 h-4 w-4 shrink-0" /> : <Info className="mt-0.5 h-4 w-4 shrink-0" />}
-            <span className="break-all">{t.text}</span>
+            <span className="break-words">{t.kind === "error" ? diagnostic(t.text) : t.text}</span>
           </div>
         ))}
       </div>
     </AppContext.Provider>
+    </I18nContext.Provider>
   );
 }

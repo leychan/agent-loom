@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Agent Loom",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "dev.leychan.agentloom",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -26,6 +26,9 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "category": "DeveloperTool",
+    "shortDescription": "Manage rules, Skills, and MCP servers for AI coding agents",
+    "longDescription": "Manage shared rules, Skills, and MCP configurations for AI coding agents. Preview changes before syncing, with backups for rollback.\n\n统一管理 AI 编程 Agent 的规则、Skills 和 MCP 配置，支持同步预览与备份回滚。",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

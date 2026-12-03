@@ -1,6 +1,6 @@
 [package]
 name = "agent-loom"
-version = "0.1.0"
+version = "0.2.0"
 description = "Agent Loom：多 AI Coding Agent 规则 / Skills / MCP 配置统一管理工具"
 authors = ["leychan"]
 edition = "2021"
@@ -21,6 +21,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 # Codex config.toml 无损局部编辑（保留注释、键顺序与其它 section）
 toml_edit = "0.23"
+# Cordis patch 保留未编辑条目的 YAML 样式与注释。
+yaml-edit = { version = "0.3.6", default-features = false }
 # 跨平台主目录 / 配置目录解析
 dirs = "6"
 # 统一文本 Diff（同步前预览）

@@ -117,7 +117,7 @@ fn apply_then_idempotent_then_rollback() {
     // 幂等：再次计划无任何变更，状态全部为已同步
     let plan2 = plan_sync(&f.ctx, false).unwrap();
     assert_eq!(plan2.total_changes, 0, "{:#?}", plan2.agents.iter().map(|a| (&a.agent, &a.files, &a.skills)).collect::<Vec<_>>());
-    for a in &plan2.agents {
+    for a in plan2.agents.iter().filter(|agent| agent.enabled) {
         assert_eq!(a.status, AgentStatus::Synced, "{:?}", a.agent);
     }
     let claude = plan2.agents.iter().find(|a| a.agent == AgentId::Claude).unwrap();

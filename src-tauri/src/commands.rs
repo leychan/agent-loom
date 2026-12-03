@@ -21,7 +21,7 @@ use crate::import::{self, ImportReport, ImportScan, ImportSelection};
 use crate::local_rules::{self, LocalRuleInfo, SaveLocalRuleReport};
 use crate::mcp_health::{self, McpHealth};
 use crate::mcp_snippet::{self, ParsedMcpServer};
-use crate::model::{AgentId, HubConfig, McpCatalog, McpServer, ProfilePreset};
+use crate::model::{AgentId, AppLocale, HubConfig, LanguageMode, McpCatalog, McpServer, ProfilePreset, ThemeMode};
 use crate::paths::LoomContext;
 use crate::profiles::{self, ProfileApplyResult};
 use crate::rules::merge_profile_rules;
@@ -182,6 +182,37 @@ pub async fn set_minimize_to_tray(state: State<'_, AppState>, enabled: bool) -> 
     let mut hub = store::load_hub(&state.ctx)?;
     hub.minimize_to_tray = enabled;
     store::save_hub(&state.ctx, &hub)
+}
+
+/// 只保存外观偏好，避免覆盖设置页或场景刚更新的数据。
+#[tauri::command]
+pub async fn set_theme_mode(state: State<'_, AppState>, theme: ThemeMode) -> CmdResult<()> {
+    let _guard = state.write()?;
+    let mut hub = store::load_hub(&state.ctx)?;
+    hub.theme = theme;
+    store::save_hub(&state.ctx, &hub)
+}
+
+#[tauri::command]
+pub async fn set_language_mode(
+    app: AppHandle, state: State<'_, AppState>, language: LanguageMode,
+) -> CmdResult<()> {
+    {
+        let _guard = state.write()?;
+        let mut hub = store::load_hub(&state.ctx)?;
+        hub.language = language;
+        store::save_hub(&state.ctx, &hub)?;
+    }
+    tray::refresh(&app);
+    Ok(())
+}
+
+/// WebView 的实际系统语言可能与启动程序时的 POSIX 环境不同。
+#[tauri::command]
+pub(crate) fn set_browser_locale(app: AppHandle, state: State<'_, TrayState>, locale: AppLocale) {
+    if state.set_browser_locale(locale) {
+        tray::refresh(&app);
+    }
 }
 
 #[tauri::command]

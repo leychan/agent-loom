@@ -7,6 +7,9 @@
 //! | Claude | `~/.claude.json` | `mcpServers` | `type:"stdio"`, command, args, env | `type:"http"/"sse"`, url, headers |
 //! | Gemini | `~/.gemini/settings.json` | `mcpServers` | command, args, env | http→`httpUrl`；sse→`url`；headers |
 //! | Antigravity | `~/.gemini/config/mcp_config.json` | `mcpServers` | command, args, env | `serverUrl`, headers |
+//! | Cursor / Kiro | 用户级 MCP JSON | `mcpServers` | command, args, env | url, headers |
+//! | Copilot / Cline | 用户级 MCP JSON | `mcpServers` | command, args, env | type, url, headers |
+//! | Windsurf / Qwen | 用户级 MCP JSON | `mcpServers` | command, args, env | 分别复用 Antigravity / Gemini 格式 |
 //! | OpenCode | `opencode.jsonc` | `mcp.servers`（旧版直接 `mcp`） | `type:"local"`, `command:[cmd,...args]`, `environment` | `type:"remote"`, url, headers |
 //! | Codex | `~/.codex/config.toml` | `[mcp_servers.<name>]` | command, args, env | url, `http_headers` |
 //!
@@ -24,7 +27,7 @@ use serde_json::{Map, Value};
 use toml_edit::{DocumentMut, InlineTable, Item, Table, TableLike};
 
 use crate::error::{LoomError, LoomResult};
-use crate::jsonc;
+use crate::{cordis, jsonc};
 use crate::model::{McpServer, McpTransport};
 
 /// MCP 配置文件格式。
@@ -34,8 +37,22 @@ pub enum McpFormat {
     ClaudeJson,
     GeminiJson,
     AntigravityJson,
+    UrlJson,
+    CopilotJson,
+    ClineJson,
     OpencodeJsonc,
     CodexToml,
+    DeepseekYaml,
+    ZcodeJson,
+}
+
+/// ZCode 默认使用嵌套节点，现有顶层格式仍在原位置读写。
+fn zcode_container(root: &Value) -> &'static [&'static str] {
+    if root.pointer("/mcp/servers").is_none() && root.get("mcpServers").is_some() {
+        &["mcpServers"]
+    } else {
+        &["mcp", "servers"]
+    }
 }
 
 /// 读取文件文本中的全部 MCP 服务。
@@ -44,8 +61,10 @@ pub fn read_servers(
     text: &str,
     path: &Path,
 ) -> LoomResult<BTreeMap<String, McpServer>> {
-    if format == McpFormat::CodexToml {
-        return read_codex(text, path);
+    match format {
+        McpFormat::CodexToml => return read_codex(text, path),
+        McpFormat::DeepseekYaml => return cordis::read_servers(text, path),
+        _ => {}
     }
     let root = jsonc::parse(text).map_err(|e| LoomError::json(path, e))?;
     let mut out = BTreeMap::new();
@@ -72,7 +91,8 @@ pub fn read_servers(
             }
         }
         _ => {
-            if let Some(obj) = root.get("mcpServers").and_then(Value::as_object) {
+            let container = if format == McpFormat::ZcodeJson { zcode_container(&root) } else { &["mcpServers"] };
+            if let Some(obj) = jsonc::get_path(&root, container).and_then(Value::as_object) {
                 for (k, v) in obj {
                     if let Some(s) = json_to_server(format, v) {
                         out.insert(k.clone(), s);
@@ -92,13 +112,16 @@ pub fn apply_servers(
     desired: &BTreeMap<String, McpServer>,
     remove: &BTreeSet<String>,
 ) -> LoomResult<String> {
-    if format == McpFormat::CodexToml {
-        return apply_codex(text, path, desired, remove);
+    match format {
+        McpFormat::CodexToml => return apply_codex(text, path, desired, remove),
+        McpFormat::DeepseekYaml => return cordis::apply_servers(text, path, desired, remove),
+        _ => {}
     }
     let root = jsonc::parse(text).map_err(|e| LoomError::json(path, e))?;
     let container: Vec<&str> = match format {
         McpFormat::OpencodeJsonc if opencode_uses_legacy(&root) => vec!["mcp"],
         McpFormat::OpencodeJsonc => vec!["mcp", "servers"],
+        McpFormat::ZcodeJson => zcode_container(&root).to_vec(),
         _ => vec!["mcpServers"],
     };
     let existing = jsonc::get_path(&root, &container).and_then(Value::as_object);
@@ -119,7 +142,21 @@ pub fn apply_servers(
         let entry = server_to_json(format, srv, prev);
         let mut p = container.clone();
         p.push(name);
-        out = jsonc::set_path(&out, &p, &entry).map_err(|e| LoomError::json(path, e))?;
+        if let (Some(before), Some(after)) = (prev.and_then(Value::as_object), entry.as_object()) {
+            // 已有对象逐字段编辑，保留同一服务内私有设置的注释与格式。
+            for key in before.keys().filter(|key| !after.contains_key(*key)) {
+                p.push(key);
+                out = jsonc::remove_path(&out, &p).map_err(|e| LoomError::json(path, e))?;
+                p.pop();
+            }
+            for (key, value) in after.iter().filter(|(key, value)| before.get(*key) != Some(*value)) {
+                p.push(key);
+                out = jsonc::set_path(&out, &p, value).map_err(|e| LoomError::json(path, e))?;
+                p.pop();
+            }
+        } else {
+            out = jsonc::set_path(&out, &p, &entry).map_err(|e| LoomError::json(path, e))?;
+        }
     }
     Ok(out)
 }
@@ -131,6 +168,7 @@ pub fn apply_servers(
 pub fn roundtrip(format: McpFormat, s: &McpServer) -> McpServer {
     match format {
         McpFormat::CodexToml => normalize_for_codex(s),
+        McpFormat::DeepseekYaml => cordis::normalize(s),
         _ => json_to_server(format, &server_to_json(format, s, None)).unwrap_or_else(|| s.clone()),
     }
 }
@@ -157,11 +195,13 @@ fn opencode_uses_legacy(root: &Value) -> bool {
 /// 各格式中由本工具管理的字段（更新时会被替换或删除），其它字段原样保留。
 fn managed_json_keys(format: McpFormat) -> &'static [&'static str] {
     match format {
-        McpFormat::ClaudeJson => &["type", "command", "args", "env", "url", "headers"],
+        McpFormat::ClaudeJson | McpFormat::ZcodeJson | McpFormat::UrlJson | McpFormat::CopilotJson | McpFormat::ClineJson => {
+            &["type", "command", "args", "env", "url", "headers"]
+        }
         McpFormat::GeminiJson => &["command", "args", "env", "url", "httpUrl", "headers"],
         McpFormat::AntigravityJson => &["command", "args", "env", "serverUrl", "url", "headers"],
         McpFormat::OpencodeJsonc => &["type", "command", "environment", "url", "headers"],
-        McpFormat::CodexToml => &[],
+        McpFormat::CodexToml | McpFormat::DeepseekYaml => &[],
     }
 }
 
@@ -178,7 +218,7 @@ pub fn server_to_json(format: McpFormat, s: &McpServer, prev: Option<&Value>) ->
     let mut fields: Vec<(&str, Value)> = Vec::new();
     let cmd = s.command.clone().unwrap_or_default();
     match format {
-        McpFormat::ClaudeJson => {
+        McpFormat::ClaudeJson | McpFormat::ZcodeJson => {
             if s.is_remote() {
                 let t = if s.transport == McpTransport::Sse { "sse" } else { "http" };
                 fields.push(("type", t.into()));
@@ -220,6 +260,38 @@ pub fn server_to_json(format: McpFormat, s: &McpServer, prev: Option<&Value>) ->
                 }
             }
         }
+        McpFormat::UrlJson | McpFormat::CopilotJson | McpFormat::ClineJson => {
+            if s.is_remote() {
+                let transport = match (format, s.transport) {
+                    (McpFormat::UrlJson, _) => None,
+                    (_, McpTransport::Sse) => Some("sse"),
+                    (McpFormat::ClineJson, _) => Some("streamableHttp"),
+                    _ => Some("http"),
+                };
+                if let Some(transport) = transport {
+                    fields.push(("type", transport.into()));
+                }
+                fields.push(("url", s.url.clone().unwrap_or_default().into()));
+                if !s.headers.is_empty() {
+                    fields.push(("headers", str_map_json(&s.headers)));
+                }
+            } else {
+                if format == McpFormat::CopilotJson {
+                    fields.push(("type", "local".into()));
+                }
+                fields.push(("command", cmd.into()));
+                if !s.args.is_empty() || format == McpFormat::CopilotJson || prev.and_then(|p| p.get("args")).is_some() {
+                    fields.push(("args", str_vec_json(&s.args)));
+                }
+                if !s.env.is_empty() || format == McpFormat::CopilotJson {
+                    fields.push(("env", str_map_json(&s.env)));
+                }
+            }
+            // Copilot 新服务默认开放该服务的工具，已有用户工具白名单保持原样。
+            if format == McpFormat::CopilotJson && prev.and_then(|p| p.get("tools")).is_none() {
+                fields.push(("tools", str_vec_json(&["*".into()])));
+            }
+        }
         McpFormat::OpencodeJsonc => {
             if s.is_remote() {
                 fields.push(("type", "remote".into()));
@@ -238,7 +310,7 @@ pub fn server_to_json(format: McpFormat, s: &McpServer, prev: Option<&Value>) ->
                 }
             }
         }
-        McpFormat::CodexToml => {}
+        McpFormat::CodexToml | McpFormat::DeepseekYaml => {}
     }
 
     let mut map: Map<String, Value> = prev.and_then(Value::as_object).cloned().unwrap_or_default();
@@ -314,8 +386,8 @@ pub fn json_to_server(format: McpFormat, v: &Value) -> Option<McpServer> {
             } else if http_url.is_some() || server_url.is_some() {
                 McpTransport::Http
             } else if url.is_some() {
-                // Gemini 中裸 `url` 表示 SSE；其它格式默认按 HTTP
-                if format == McpFormat::GeminiJson {
+                // Gemini / Qwen 和旧版 Cline 的裸 `url` 表示 SSE。
+                if matches!(format, McpFormat::GeminiJson | McpFormat::ClineJson) {
                     McpTransport::Sse
                 } else {
                     McpTransport::Http

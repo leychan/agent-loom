@@ -1,15 +1,25 @@
 // 与 Rust 端（src-tauri/src/*.rs）一一对应的 TypeScript 类型定义。
 // 修改 Rust 结构体时请同步更新这里。
 
-export type AgentId = "claude" | "codex" | "gemini" | "antigravity" | "opencode";
+export type AgentId = "claude" | "codex" | "gemini" | "antigravity" | "opencode"
+  | "cursor" | "windsurf" | "copilot" | "cline" | "kiro" | "qwen" | "deepseek" | "zcode" | "kimi";
 
 /** 界面展示顺序（与 Rust AgentId::ALL 一致） */
-export const AGENTS: { id: AgentId; name: string; short: string; color: string }[] = [
-  { id: "claude", name: "Claude Code", short: "Claude", color: "#d97757" },
-  { id: "codex", name: "Codex CLI", short: "Codex", color: "#10a37f" },
-  { id: "gemini", name: "Gemini CLI", short: "Gemini", color: "#4285f4" },
-  { id: "antigravity", name: "Antigravity", short: "Antigravity", color: "#8b5cf6" },
-  { id: "opencode", name: "OpenCode", short: "OpenCode", color: "#f59e0b" },
+export const AGENTS: { id: AgentId; name: string; short: string; mark: string; color: string; darkColor: string }[] = [
+  { id: "claude", name: "Claude Code", short: "Claude", mark: "C", color: "#ab492e", darkColor: "#f6a78e" },
+  { id: "codex", name: "Codex CLI", short: "Codex", mark: "C", color: "#04765c", darkColor: "#6ee7b7" },
+  { id: "gemini", name: "Gemini CLI", short: "Gemini", mark: "G", color: "#245dc1", darkColor: "#93c5fd" },
+  { id: "antigravity", name: "Antigravity", short: "Antigravity", mark: "A", color: "#6d36be", darkColor: "#c4b5fd" },
+  { id: "opencode", name: "OpenCode", short: "OpenCode", mark: "O", color: "#915300", darkColor: "#fcd34d" },
+  { id: "cursor", name: "Cursor", short: "Cursor", mark: "Cu", color: "#3a475d", darkColor: "#cbd5e1" },
+  { id: "windsurf", name: "Windsurf", short: "Windsurf", mark: "W", color: "#086c77", darkColor: "#67e8f9" },
+  { id: "copilot", name: "GitHub Copilot", short: "Copilot", mark: "Gh", color: "#3f46a8", darkColor: "#a5b4fc" },
+  { id: "cline", name: "Cline", short: "Cline", mark: "Cl", color: "#365e10", darkColor: "#bef264" },
+  { id: "kiro", name: "Kiro", short: "Kiro", mark: "K", color: "#8c2585", darkColor: "#f0abfc" },
+  { id: "qwen", name: "Qwen Code", short: "Qwen", mark: "Q", color: "#5d36a8", darkColor: "#d8b4fe" },
+  { id: "deepseek", name: "DeepSeek Harness", short: "DeepSeek", mark: "D", color: "#2450c4", darkColor: "#a5bfff" },
+  { id: "zcode", name: "ZCode", short: "ZCode", mark: "Z", color: "#8f4822", darkColor: "#fdba91" },
+  { id: "kimi", name: "Kimi Code CLI", short: "Kimi", mark: "Ki", color: "#2e527e", darkColor: "#9dd5f8" },
 ];
 
 export const agentName = (id: AgentId) => AGENTS.find((a) => a.id === id)?.name ?? id;
@@ -17,6 +27,9 @@ export const agentName = (id: AgentId) => AGENTS.find((a) => a.id === id)?.name 
 // ---------------- hub.json ----------------
 
 export type SkillSyncMode = "auto" | "symlink" | "copy";
+export type ThemeMode = "system" | "light" | "dark";
+export type Locale = "zh-CN" | "en";
+export type LanguageMode = "system" | Locale;
 
 export interface AgentSettings {
   enabled: boolean;
@@ -28,6 +41,8 @@ export interface AgentSettings {
 export interface HubConfig {
   version: number;
   skill_sync_mode: SkillSyncMode;
+  theme: ThemeMode;
+  language: LanguageMode;
   agents: Record<AgentId, AgentSettings>;
   skills: Record<string, AgentId[]>;
   profiles: Record<string, ProfilePreset>;
@@ -76,6 +91,8 @@ export interface WebDavPullPreview {
   rules_changes: number;
   mcp_changes: number;
   scene_changes: number;
+  theme_change: ThemeMode | null;
+  language_change: LanguageMode | null;
   installed: WebDavSkill[];
   installable: WebDavSkill[];
   unavailable: WebDavSkill[];

@@ -1,11 +1,48 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 /* 全局基础样式：中文字体优先、柔和背景 */
 :root {
   font-family: "Inter", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
   color: #0f172a;
   background: #f8fafc;
   -webkit-font-smoothing: antialiased;
+}
+
+:root.dark {
+  color: #e2e8f0;
+  background: #0c1220;
+}
+
+@layer base {
+  /* 无显式底色的文本框仍要与卡片拉开层次，原生控件由 colorScheme 同步。 */
+  .dark :where(input:not([type]), input[type="text"], input[type="search"], input[type="password"], input[type="url"], select, textarea) {
+    background-color: var(--color-slate-900);
+  }
+
+  .dark :where(input, textarea)::placeholder {
+    color: var(--color-slate-400);
+  }
+}
+
+.agent-accent,
+.agent-chip,
+.agent-mark {
+  color: var(--agent-light);
+}
+
+.dark :is(.agent-accent, .agent-chip, .agent-mark) {
+  color: var(--agent-dark);
+}
+
+.agent-chip,
+.agent-mark {
+  background-color: color-mix(in oklab, currentColor 13%, transparent);
+}
+
+.agent-chip {
+  border-color: color-mix(in oklab, currentColor 35%, transparent);
 }
 
 html,
@@ -40,6 +77,13 @@ textarea.code {
 .md-preview table { border-collapse: collapse; margin: .5rem 0; }
 .md-preview th, .md-preview td { border: 1px solid #e2e8f0; padding: .25rem .5rem; }
 .md-preview a { color: #4f46e5; text-decoration: underline; }
+
+.dark .md-preview :is(h2, th, td) { border-color: var(--color-slate-700); }
+.dark .md-preview code { background: var(--color-slate-800); }
+.dark .md-preview pre { background: var(--color-slate-950); }
+.dark .md-preview pre code { background: transparent; }
+.dark .md-preview blockquote { border-color: var(--color-slate-600); color: var(--color-slate-300); }
+.dark .md-preview a { color: var(--color-indigo-300); }
 
 @keyframes skill-drawer-in {
   from { transform: translateX(100%); }
