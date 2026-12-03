@@ -200,15 +200,10 @@ jobs:
           install -Dm755 src-tauri/target/release/agent-loom "$stage/agent-loom"
           install -Dm644 packaging/linux/agent-loom.desktop "$stage/agent-loom.desktop"
           install -Dm644 README.md "$stage/README.md"
+          install -Dm644 LICENSE "$stage/LICENSE"
           for icon in 32x32.png 64x64.png 128x128.png 128x128@2x.png; do
             install -Dm644 "src-tauri/icons/$icon" "$stage/icons/$icon"
           done
-          if [[ -f LICENSE ]]; then
-            install -Dm644 LICENSE "$stage/LICENSE"
-          else
-            # 没有声明许可证时仅记录事实，不替项目授予许可证。
-            printf '%s\n' 'No project license is declared for this release.' > "$stage/LICENSE"
-          fi
           tar -C "$work" -czf "$archive" "$archive_base"
           rm -r "$stage"
 

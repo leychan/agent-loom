@@ -313,3 +313,7 @@ WebDAV 只携带技能清单。有可用 well-known 或 Git 地址的技能可�
 ### 找不到托盘里的图标，怎么把窗口叫回来？
 
 重新打开 Agent Loom 可以唤起已有实例。Linux 还要确认桌面环境支持 AppIndicator，以及对应 GTK 托盘库已安装。 [Tauri 系统托盘说明](https://v2.tauri.app/learn/system-tray/)
+
+## 许可证
+
+Agent Loom 采用 [MIT 许可证](./LICENSE)。

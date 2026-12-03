@@ -188,3 +188,7 @@ After the release is public, the workflow uses `AUR_SSH_PRIVATE_KEY` to update `
 | An MCP server is reachable but lists zero tools | Reachability can be reported before the MCP handshake completes. Check the transport, endpoint, and headers. |
 | A Skill is still missing after a WebDAV pull | Enable automatic installation for sources listed in the manifest, or import the original local folder. |
 | The window is hidden and the tray icon is missing | Start Agent Loom again to bring the existing window forward. Check AppIndicator support on Linux. |
+
+## License
+
+Agent Loom is available under the [MIT License](./LICENSE).
