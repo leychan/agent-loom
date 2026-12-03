@@ -1,6 +1,6 @@
 [package]
 name = "agent-loom"
-version = "0.2.0"
+version = "0.2.1"
 description = "Agent Loom：多 AI Coding Agent 规则 / Skills / MCP 配置统一管理工具"
 authors = ["leychan"]
 license = "MIT"
