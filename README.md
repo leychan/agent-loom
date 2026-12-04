@@ -30,11 +30,11 @@ Download an installer for your platform. [GitHub Releases](https://github.com/le
 
 | Platform | Installation |
 | --- | --- |
-| Debian / Ubuntu (x86-64) | Download the `.deb` and install it with `sudo apt install ./agent-loom-0.2.1-linux-x86_64.deb`. |
-| Other Linux distributions (x86-64) | Download the `.AppImage`, run `chmod +x agent-loom-0.2.1-linux-x86_64.AppImage`, and open it. |
-| Arch Linux / Manjaro (x86-64) | Download the `.pkg.tar.zst` and install it with `sudo pacman -U ./agent-loom-0.2.1-1-x86_64.pkg.tar.zst`. |
+| Debian / Ubuntu (x86-64) | Download the `.deb` and install it with `sudo apt install ./agent-loom-0.2.2-linux-x86_64.deb`. |
+| Other Linux distributions (x86-64) | Download the `.AppImage`, run `chmod +x agent-loom-0.2.2-linux-x86_64.AppImage`, and open it. |
+| Arch Linux / Manjaro (x86-64) | Download the `.pkg.tar.zst` and install it with `sudo pacman -U ./agent-loom-0.2.2-1-x86_64.pkg.tar.zst`. |
 | Windows (x64) | Run the NSIS `.exe` or the `.msi` installer. |
-| macOS | Choose the `aarch64` DMG for Apple Silicon or the `x86_64` DMG for Intel, then drag Agent Loom into Applications. If macOS blocks the unsigned app, verify you downloaded it from the release and run `xattr -cr "/Applications/Agent Loom.app"` before opening it again. |
+| macOS | Choose the `aarch64` DMG for Apple Silicon or the `x86_64` DMG for Intel, then drag Agent Loom into `/Applications`. If macOS blocks the ad-hoc signed app (without Apple notarization), check that it came from the official release and run `xattr -cr "/Applications/Agent Loom.app"`. See [Troubleshooting](#troubleshooting). |
 
 On Arch Linux or Manjaro you can also install the AUR package with `pamac build agent-loom-bin` or `yay -S agent-loom-bin`.
 
@@ -176,7 +176,27 @@ Push a `vX.Y.Z` tag that matches the versions in the package, Cargo, and Tauri m
 
 After the release is public, the workflow uses `AUR_SSH_PRIVATE_KEY` to update `agent-loom-bin` on AUR. The key needs access to that package. Without the secret, the workflow skips the AUR update. The optional `AUR_USERNAME` and `AUR_EMAIL` repository variables override the workflow actor’s default identity.
 
+For macOS Developer ID signing, set the `APPLE_CERTIFICATE` (Base64-encoded `.p12`) and `APPLE_CERTIFICATE_PASSWORD` secrets. Optionally set `APPLE_SIGNING_IDENTITY` to select the signing identity. With neither certificate secret set, the workflow uses free ad-hoc signing.
+
+For Apple notarization, also configure either `APPLE_API_KEY` (the `.p8` private key as PEM text or Base64), `APPLE_API_KEY_ID`, and `APPLE_API_ISSUER`, or `APPLE_ID`, `APPLE_PASSWORD` (an app-specific password), and `APPLE_TEAM_ID`. If both sets are complete, the workflow uses the API key.
+
 ## Troubleshooting
+
+### Why does macOS say “Agent Loom is damaged” or cannot be opened?
+
+Free ad-hoc builds have a code signature and ship without Apple notarization. Browsers mark downloads with the `com.apple.quarantine` attribute, which can cause macOS to block the app on first launch.
+
+Download the DMG from the official GitHub Releases page and drag Agent Loom into Applications. Check the signature in Terminal.
+
+```bash
+codesign --verify --deep --strict --verbose=2 "/Applications/Agent Loom.app"
+```
+
+Once you've confirmed the source and the signature check passes, clear the quarantine attribute and open Agent Loom again.
+
+```bash
+xattr -cr "/Applications/Agent Loom.app"
+```
 
 | Situation | What to check |
 | --- | --- |

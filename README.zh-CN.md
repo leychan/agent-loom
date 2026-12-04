@@ -28,11 +28,11 @@ Agent Loom 是一个桌面工具，用来统一管理 14 款 AI 编程 Agent 的
 
 | 平台 | 安装方法 |
 | --- | --- |
-| Debian / Ubuntu（x86-64） | 下载 `.deb`，运行 `sudo apt install ./agent-loom-0.2.1-linux-x86_64.deb`。 |
-| 其他 Linux 发行版（x86-64） | 下载 `.AppImage`，运行 `chmod +x agent-loom-0.2.1-linux-x86_64.AppImage` 后打开。 |
-| Arch Linux / Manjaro（x86-64） | 下载 `.pkg.tar.zst`，运行 `sudo pacman -U ./agent-loom-0.2.1-1-x86_64.pkg.tar.zst`。 |
+| Debian / Ubuntu（x86-64） | 下载 `.deb`，运行 `sudo apt install ./agent-loom-0.2.2-linux-x86_64.deb`。 |
+| 其他 Linux 发行版（x86-64） | 下载 `.AppImage`，运行 `chmod +x agent-loom-0.2.2-linux-x86_64.AppImage` 后打开。 |
+| Arch Linux / Manjaro（x86-64） | 下载 `.pkg.tar.zst`，运行 `sudo pacman -U ./agent-loom-0.2.2-1-x86_64.pkg.tar.zst`。 |
 | Windows（x64） | 运行 NSIS `.exe` 或 `.msi` 安装包。 |
-| macOS | Apple Silicon 下载 `aarch64` 版 DMG，Intel 下载 `x86_64` 版 DMG，将 Agent Loom 拖进「应用程序」。如果系统阻止打开未签名的应用，确认安装包来自发布页后，运行 `xattr -cr "/Applications/Agent Loom.app"` 再打开。 |
+| macOS | Apple Silicon 下载 `aarch64` 版 DMG，Intel 下载 `x86_64` 版 DMG，将 Agent Loom 拖进「应用程序」（`/Applications`）。如果系统阻止打开使用免费 Ad-hoc 签名且未经过 Apple 公证的应用，确认安装包来自官方发布页后，运行 `xattr -cr "/Applications/Agent Loom.app"` 再打开。详见[常见问题](#常见问题与安全机制)。 |
 
 Arch Linux 或 Manjaro 也可以从 AUR 安装，运行 `pamac build agent-loom-bin` 或 `yay -S agent-loom-bin`。
 
@@ -284,7 +284,27 @@ pnpm tauri dev
 
 Release 公开后，工作流会用 `AUR_SSH_PRIVATE_KEY` 更新 AUR 上的 `agent-loom-bin`。私钥需要有该包的发布权限。未配置该 Secret 时会跳过 AUR 更新。可用仓库变量 `AUR_USERNAME` 和 `AUR_EMAIL` 覆盖默认提交身份。
 
+要给 macOS 安装包使用 Developer ID 签名，请配置 `APPLE_CERTIFICATE`（Base64 编码的 `.p12` 证书）和 `APPLE_CERTIFICATE_PASSWORD` 两个 Secret。可选用 `APPLE_SIGNING_IDENTITY` 指定签名身份。两个证书 Secret 都未配置时，工作流自动使用免费 Ad-hoc 签名。
+
+要进行 Apple 公证，请再配置一组凭据。API Key 方式使用 `APPLE_API_KEY`（`.p8` 私钥的 PEM 原文或 Base64）、`APPLE_API_KEY_ID` 和 `APPLE_API_ISSUER`。Apple ID 方式使用 `APPLE_ID`、`APPLE_PASSWORD`（App 专用密码）和 `APPLE_TEAM_ID`。两组都配齐时，工作流优先使用 API Key。
+
 ## 常见问题与安全机制
+
+### macOS 提示「文件已损坏」或「无法打开」怎么办？
+
+免费版使用 Ad-hoc 签名，未经过 Apple 公证。浏览器下载时会给文件加上 `com.apple.quarantine` 隔离属性，macOS 可能因此阻止首次打开。
+
+从官方 GitHub Releases 下载 DMG，将 Agent Loom 拖进「应用程序」，然后在终端检查签名。
+
+```bash
+codesign --verify --deep --strict --verbose=2 "/Applications/Agent Loom.app"
+```
+
+确认下载来源且验签通过后，运行下面的命令清除该应用的隔离属性，再打开 Agent Loom。
+
+```bash
+xattr -cr "/Applications/Agent Loom.app"
+```
 
 ### 预览之后配置变了，为什么提示重新预览？
 

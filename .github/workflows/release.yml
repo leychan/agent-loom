@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing release tag (for example, v0.2.1)'
+        description: 'Existing release tag (for example, v0.2.2)'
         required: true
         type: string
 
@@ -32,6 +32,7 @@ jobs:
       tag: ${{ steps.tag.outputs.tag }}
       version: ${{ steps.tag.outputs.version }}
       commit: ${{ steps.verify.outputs.commit }}
+      macos_notarized: ${{ steps.macos.outputs.notarized }}
     steps:
       - name: Parse release tag
         id: tag
@@ -58,14 +59,75 @@ jobs:
           python3 packaging/release.py verify-version "$VERSION"
           printf 'commit=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
+      - name: Check macOS notarization configuration
+        id: macos
+        env:
+          SECRET_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          SECRET_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          SECRET_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          SECRET_APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          SECRET_APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          SECRET_APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          SECRET_APPLE_ID: ${{ secrets.APPLE_ID }}
+          SECRET_APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          SECRET_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          # 在创建草稿前执行与 Build installers 相同的配置检查。
+          if [[ ( -n "$SECRET_APPLE_CERTIFICATE" && -z "$SECRET_APPLE_CERTIFICATE_PASSWORD" ) ||
+                ( -z "$SECRET_APPLE_CERTIFICATE" && -n "$SECRET_APPLE_CERTIFICATE_PASSWORD" ) ]]; then
+            echo "::error::Set both APPLE_CERTIFICATE and APPLE_CERTIFICATE_PASSWORD, or leave both unset."
+            exit 1
+          fi
+          if [[ -n "$SECRET_APPLE_API_KEY" || -n "$SECRET_APPLE_API_KEY_ID" || -n "$SECRET_APPLE_API_ISSUER" ]] &&
+             [[ -z "$SECRET_APPLE_API_KEY" || -z "$SECRET_APPLE_API_KEY_ID" || -z "$SECRET_APPLE_API_ISSUER" ]]; then
+            echo "::error::Set all three App Store Connect secrets: APPLE_API_KEY, APPLE_API_KEY_ID, and APPLE_API_ISSUER."
+            exit 1
+          fi
+          if [[ -n "$SECRET_APPLE_ID" || -n "$SECRET_APPLE_PASSWORD" || -n "$SECRET_APPLE_TEAM_ID" ]] &&
+             [[ -z "$SECRET_APPLE_ID" || -z "$SECRET_APPLE_PASSWORD" || -z "$SECRET_APPLE_TEAM_ID" ]]; then
+            echo "::error::Set all three Apple ID secrets: APPLE_ID, APPLE_PASSWORD, and APPLE_TEAM_ID."
+            exit 1
+          fi
+          # 三元组已验证完整，检查各组的首项即可发现缺证书的配置。
+          if [[ -z "$SECRET_APPLE_CERTIFICATE" ]] &&
+             [[ -n "$SECRET_APPLE_SIGNING_IDENTITY" || -n "$SECRET_APPLE_API_KEY" || -n "$SECRET_APPLE_ID" ]]; then
+            echo "::error::APPLE_SIGNING_IDENTITY and notarization secrets require both APPLE_CERTIFICATE and APPLE_CERTIFICATE_PASSWORD."
+            exit 1
+          fi
+
+          notarized=false
+          if [[ -n "$SECRET_APPLE_CERTIFICATE" && -n "$SECRET_APPLE_CERTIFICATE_PASSWORD" ]] &&
+             { [[ -n "$SECRET_APPLE_API_KEY" && -n "$SECRET_APPLE_API_KEY_ID" && -n "$SECRET_APPLE_API_ISSUER" ]] ||
+               [[ -n "$SECRET_APPLE_ID" && -n "$SECRET_APPLE_PASSWORD" && -n "$SECRET_APPLE_TEAM_ID" ]]; }; then
+            notarized=true
+          fi
+          printf 'notarized=%s\n' "$notarized" >> "$GITHUB_OUTPUT"
+
+      # 按工作流提交读取说明生成工具，补跑旧标签时也能生成说明。
+      - name: Check out release tooling
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: release-tooling
+          persist-credentials: false
+
       - name: Create or reuse the draft release
+        working-directory: release-tooling
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.tag.outputs.tag }}
+          MACOS_NOTARIZED: ${{ steps.macos.outputs.notarized }}
         run: |
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null; then
+            notes_file="$(mktemp)"
+            trap 'rm -f "$notes_file"' EXIT
+            notes_args=()
+            if [[ "$MACOS_NOTARIZED" == true ]]; then
+              notes_args+=(--notarized)
+            fi
+            python3 packaging/release.py render-release-notes "${notes_args[@]}" --output "$notes_file"
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
-              --verify-tag --draft --title "Agent Loom $TAG" --generate-notes
+              --verify-tag --draft --title "Agent Loom $TAG" --notes-file "$notes_file" --generate-notes
           fi
 
   build-tauri:
@@ -123,15 +185,160 @@ jobs:
           rustup default stable
           rustup target add "$TARGET"
 
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
       - name: Build installers
         env:
+          RUNNER_PLATFORM: ${{ runner.os }}
           TARGET: ${{ matrix.target }}
           BUNDLES: ${{ matrix.bundles }}
           NO_STRIP: 'true'
           APPIMAGE_EXTRACT_AND_RUN: '1'
+          SECRET_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          SECRET_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          SECRET_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          SECRET_APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          SECRET_APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          SECRET_APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          SECRET_APPLE_ID: ${{ secrets.APPLE_ID }}
+          SECRET_APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          SECRET_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          pnpm install --frozen-lockfile
+          if [[ "$RUNNER_PLATFORM" == macOS ]]; then
+            # Tauri 会把空字符串当作已设置的值，只导出实际使用的配置。
+            unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY \
+              APPLE_API_KEY APPLE_API_KEY_PATH APPLE_API_ISSUER APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
+
+            if [[ ( -n "$SECRET_APPLE_CERTIFICATE" && -z "$SECRET_APPLE_CERTIFICATE_PASSWORD" ) ||
+                  ( -z "$SECRET_APPLE_CERTIFICATE" && -n "$SECRET_APPLE_CERTIFICATE_PASSWORD" ) ]]; then
+              echo "::error::Set both APPLE_CERTIFICATE and APPLE_CERTIFICATE_PASSWORD, or leave both unset."
+              exit 1
+            fi
+            if [[ -n "$SECRET_APPLE_API_KEY" || -n "$SECRET_APPLE_API_KEY_ID" || -n "$SECRET_APPLE_API_ISSUER" ]] &&
+               [[ -z "$SECRET_APPLE_API_KEY" || -z "$SECRET_APPLE_API_KEY_ID" || -z "$SECRET_APPLE_API_ISSUER" ]]; then
+              echo "::error::Set all three App Store Connect secrets: APPLE_API_KEY, APPLE_API_KEY_ID, and APPLE_API_ISSUER."
+              exit 1
+            fi
+            if [[ -n "$SECRET_APPLE_ID" || -n "$SECRET_APPLE_PASSWORD" || -n "$SECRET_APPLE_TEAM_ID" ]] &&
+               [[ -z "$SECRET_APPLE_ID" || -z "$SECRET_APPLE_PASSWORD" || -z "$SECRET_APPLE_TEAM_ID" ]]; then
+              echo "::error::Set all three Apple ID secrets: APPLE_ID, APPLE_PASSWORD, and APPLE_TEAM_ID."
+              exit 1
+            fi
+            # 与 prepare 的配置检查保持一致。
+            # 三元组已验证完整，检查各组的首项即可发现缺证书的配置。
+            if [[ -z "$SECRET_APPLE_CERTIFICATE" ]] &&
+               [[ -n "$SECRET_APPLE_SIGNING_IDENTITY" || -n "$SECRET_APPLE_API_KEY" || -n "$SECRET_APPLE_ID" ]]; then
+              echo "::error::APPLE_SIGNING_IDENTITY and notarization secrets require both APPLE_CERTIFICATE and APPLE_CERTIFICATE_PASSWORD."
+              exit 1
+            fi
+
+            if [[ -z "$SECRET_APPLE_CERTIFICATE" ]]; then
+              echo "No Apple Developer certificate configured; building macOS app with ad-hoc signature (-)."
+              export APPLE_SIGNING_IDENTITY="-"
+            else
+              export APPLE_CERTIFICATE="$SECRET_APPLE_CERTIFICATE"
+              export APPLE_CERTIFICATE_PASSWORD="$SECRET_APPLE_CERTIFICATE_PASSWORD"
+              if [[ -n "$SECRET_APPLE_SIGNING_IDENTITY" ]]; then
+                export APPLE_SIGNING_IDENTITY="$SECRET_APPLE_SIGNING_IDENTITY"
+              fi
+
+              # Tauri 的 APPLE_API_KEY 接收 Key ID，私钥文件只在本步骤内使用。
+              if [[ -n "$SECRET_APPLE_API_KEY" ]]; then
+                key_dir="$(mktemp -d)"
+                trap 'rm -rf "$key_dir"' EXIT
+                p8_file="$key_dir/AuthKey_${SECRET_APPLE_API_KEY_ID}.p8"
+                (umask 077; : > "$p8_file")
+                if [[ "$SECRET_APPLE_API_KEY" == *"-----BEGIN PRIVATE KEY-----"* ]]; then
+                  printf '%s\n' "$SECRET_APPLE_API_KEY" > "$p8_file"
+                # 解码前去除折行和空白，并确认得到的是 PEM 私钥。
+                elif ! python3 - "$p8_file" <<'PY'
+          import base64
+          import binascii
+          import os
+          from pathlib import Path
+          import sys
+
+          raw = "".join(os.environ["SECRET_APPLE_API_KEY"].split())
+          try:
+              decoded = base64.b64decode(raw, validate=True)
+          except (binascii.Error, ValueError):
+              sys.exit(1)
+          if b"-----BEGIN PRIVATE KEY-----" not in decoded:
+              sys.exit(1)
+          Path(sys.argv[1]).write_bytes(decoded)
+          PY
+                then
+                  echo "::error::APPLE_API_KEY must contain a PEM private key or its Base64 encoding."
+                  exit 1
+                fi
+                export APPLE_API_KEY="$SECRET_APPLE_API_KEY_ID"
+                export APPLE_API_KEY_PATH="$p8_file"
+                export APPLE_API_ISSUER="$SECRET_APPLE_API_ISSUER"
+              elif [[ -n "$SECRET_APPLE_ID" ]]; then
+                export APPLE_ID="$SECRET_APPLE_ID"
+                export APPLE_PASSWORD="$SECRET_APPLE_PASSWORD"
+                export APPLE_TEAM_ID="$SECRET_APPLE_TEAM_ID"
+              fi
+            fi
+          fi
+          unset SECRET_APPLE_CERTIFICATE SECRET_APPLE_CERTIFICATE_PASSWORD SECRET_APPLE_SIGNING_IDENTITY \
+            SECRET_APPLE_API_KEY SECRET_APPLE_API_KEY_ID SECRET_APPLE_API_ISSUER \
+            SECRET_APPLE_ID SECRET_APPLE_PASSWORD SECRET_APPLE_TEAM_ID
           pnpm tauri build --ci --target "$TARGET" --bundles "$BUNDLES" -- --locked
+
+      - name: Verify macOS bundle signature and DMG
+        if: runner.os == 'macOS'
+        env:
+          TARGET: ${{ matrix.target }}
+          MACOS_NOTARIZED: ${{ needs.prepare.outputs.macos_notarized }}
+        run: |
+          verify_app() {
+            local app="$1" details status=0
+            codesign --verify --deep --strict --verbose=2 "$app"
+            details="$(codesign -dv --verbose=2 "$app" 2>&1)" || status=$?
+            printf '%s\n' "$details"
+            if (( status != 0 )); then
+              return "$status"
+            fi
+            if ! grep -Fxq 'Identifier=dev.leychan.agentloom' <<< "$details"; then
+              echo "::error::Expected bundle identifier dev.leychan.agentloom in $app"
+              return 1
+            fi
+          }
+
+          shopt -s nullglob
+          bundle_dir="src-tauri/target/$TARGET/release/bundle"
+          app_path="$bundle_dir/macos/Agent Loom.app"
+          dmg_paths=("$bundle_dir"/dmg/*.dmg)
+          if [[ ! -d "$app_path" ]] || (( ${#dmg_paths[@]} != 1 )); then
+            echo "::error::Expected Agent Loom.app and exactly one DMG for $TARGET"
+            exit 1
+          fi
+          dmg_path="${dmg_paths[0]}"
+          test -f "$dmg_path"
+          verify_app "$app_path"
+          hdiutil verify "$dmg_path"
+
+          # 挂载上传前的镜像，确认其中的应用仍有有效签名且架构正确。
+          mnt="$(mktemp -d)"
+          trap 'hdiutil detach "$mnt" -force >/dev/null 2>&1 || true; rm -rf "$mnt"' EXIT
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg_path"
+          mounted_app="$mnt/Agent Loom.app"
+          verify_app "$mounted_app"
+          archs="$(lipo -archs "$mounted_app/Contents/MacOS/agent-loom")"
+          expected_arch="${TARGET%-apple-darwin}"
+          if [[ "$expected_arch" == aarch64 ]]; then
+            expected_arch=arm64
+          fi
+          if [[ " $archs " != *" $expected_arch "* ]]; then
+            echo "::error::Expected $expected_arch in the DMG for $TARGET, found: $archs"
+            exit 1
+          fi
+          if [[ "$MACOS_NOTARIZED" == true ]]; then
+            xcrun stapler validate "$mounted_app"
+            spctl --assess --type execute --verbose=4 "$mounted_app"
+          fi
 
       - name: Upload installers with distinct platform names
         env:
@@ -220,11 +427,35 @@ jobs:
     needs: [prepare, build-tauri, build-arch]
     runs-on: ubuntu-latest
     steps:
+      - name: Check out release tooling
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+
       - name: Publish the assembled release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.prepare.outputs.tag }}
-        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+          MACOS_NOTARIZED: ${{ needs.prepare.outputs.macos_notarized }}
+        run: |
+          # 补跑已有 Release 时保留原正文，只有缺少 macOS 提示时才写回。
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          # gh 的 jq 文本输出会附加换行，用 Base64 保留正文原有的尾部空白。
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq '(.body // "") | @base64' \
+            | base64 --decode > "$work/existing"
+          notes_args=()
+          if [[ "$MACOS_NOTARIZED" == true ]]; then
+            notes_args+=(--notarized)
+          fi
+          python3 packaging/release.py render-release-notes "${notes_args[@]}" \
+            --existing-body-file "$work/existing" --output "$work/notes"
+          publish_args=()
+          if ! cmp -s "$work/existing" "$work/notes"; then
+            publish_args+=(--notes-file "$work/notes")
+          fi
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false "${publish_args[@]}"
 
   publish-aur:
     needs: [prepare, publish-release]

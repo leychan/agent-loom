@@ -4,6 +4,8 @@ dist/
 .DS_Store
 src-tauri/target/
 src-tauri/gen/schemas
+__pycache__/
+*.py[cod]
 
 # 本机运行数据、凭据和编辑器临时文件
 /.agent-loom/
