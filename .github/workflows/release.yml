@@ -311,13 +311,16 @@ jobs:
           bundle_dir="src-tauri/target/$TARGET/release/bundle"
           app_path="$bundle_dir/macos/Agent Loom.app"
           dmg_paths=("$bundle_dir"/dmg/*.dmg)
-          if [[ ! -d "$app_path" ]] || (( ${#dmg_paths[@]} != 1 )); then
-            echo "::error::Expected Agent Loom.app and exactly one DMG for $TARGET"
+          if (( ${#dmg_paths[@]} != 1 )); then
+            echo "::error::Expected exactly one DMG for $TARGET"
             exit 1
           fi
           dmg_path="${dmg_paths[0]}"
           test -f "$dmg_path"
-          verify_app "$app_path"
+          # Tauri 仅打 dmg 时会自动清理临时 bundle/macos 目录，若仍在则顺便校验。
+          if [[ -d "$app_path" ]]; then
+            verify_app "$app_path"
+          fi
           hdiutil verify "$dmg_path"
 
           # 挂载上传前的镜像，确认其中的应用仍有有效签名且架构正确。
