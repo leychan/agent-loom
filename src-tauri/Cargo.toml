@@ -1,6 +1,6 @@
 [package]
 name = "agent-loom"
-version = "0.2.2"
+version = "0.2.3"
 description = "Agent Loom：多 AI Coding Agent 规则 / Skills / MCP 配置统一管理工具"
 authors = ["leychan"]
 license = "MIT"
@@ -40,7 +40,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 base64 = "0.23"
 ring = "0.17"
 shlex = "2"
-tokio = { version = "1", features = ["io-util", "process", "time"] }
+tokio = { version = "1", features = ["io-util", "process", "rt-multi-thread", "time"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

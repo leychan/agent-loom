@@ -43,7 +43,8 @@ mod native {
         image::Image,
         menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu},
         tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-        AppHandle, Emitter, Manager, Window, WindowEvent,
+        utils::config::WindowConfig,
+        AppHandle, Emitter, Manager, RunEvent, WebviewWindowBuilder, Window, WindowEvent,
     };
 
     use crate::{commands::AppState, model::{AppLocale, HubConfig}, store};
@@ -165,15 +166,73 @@ mod native {
         });
     }
 
+    /// 按标签查找主窗口配置；未显式匹配时回退到首个窗口配置。
+    fn main_window_config(windows: &[WindowConfig]) -> Option<&WindowConfig> {
+        windows
+            .iter()
+            .find(|window| window.label == MAIN_WINDOW)
+            .or_else(|| windows.first())
+    }
+
+    /// 判定关闭主窗口时是否应驻留托盘（不退出进程）。
+    fn should_keep_alive_on_close(exiting: bool, minimize_to_tray: bool, tray_available: bool) -> bool {
+        !exiting && minimize_to_tray && tray_available
+    }
+
+    /// 判定 `RunEvent::ExitRequested` 是否应阻止进程退出。
+    ///
+    /// 仅在“最后窗口被销毁引发的隐式退出（`code == None`）”且满足驻留托盘条件时阻止退出；
+    /// 显式退出（托盘退出菜单、`app.exit(code)`、`app.restart()` 或关闭了最小化到托盘）均放行。
+    fn should_prevent_exit(
+        code: Option<i32>,
+        exiting: bool,
+        minimize_to_tray: bool,
+        tray_available: bool,
+    ) -> bool {
+        code.is_none() && should_keep_alive_on_close(exiting, minimize_to_tray, tray_available)
+    }
+
+    /// 即时读盘检查“最小化到托盘”设置，同时确认托盘图标已成功初始化。
+    fn can_minimize_to_tray(app: &AppHandle) -> bool {
+        let minimize =
+            store::load_hub(&app.state::<AppState>().ctx).is_ok_and(|hub| hub.minimize_to_tray);
+        minimize && app.tray_by_id(TRAY_ID).is_some()
+    }
+
+    /// 聚焦已有主窗口；若主窗口在最小化到托盘时已被销毁，则按 `tauri.conf.json` 按需重建。
     pub(crate) fn show_main_window(app: &AppHandle) {
-        if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
-            let _ = window.show();
-            let _ = window.unminimize();
-            let _ = window.set_focus();
-        }
+        let handle = app.clone();
+        // 统一在主线程串行执行检查与重建，避免单实例回调等后台线程并发触发重复创建。
+        let _ = app.run_on_main_thread(move || {
+            if handle.state::<TrayState>().exiting.load(Ordering::Relaxed) {
+                return;
+            }
+            if let Some(window) = handle.get_webview_window(MAIN_WINDOW) {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+                return;
+            }
+            let Some(config) = main_window_config(&handle.config().app.windows) else {
+                eprintln!("重建主窗口失败：未找到主窗口配置");
+                return;
+            };
+            match WebviewWindowBuilder::from_config(&handle, config).and_then(|builder| builder.build()) {
+                Ok(window) => {
+                    let _ = window.show();
+                    let _ = window.unminimize();
+                    let _ = window.set_focus();
+                }
+                Err(error) => {
+                    eprintln!("重建主窗口失败：{error}");
+                }
+            }
+        });
     }
 
     fn dispatch(app: &AppHandle, action: TrayAction) {
+        // 先入队再唤起/重建窗口；若窗口是刚重建的，前端挂载后会通过 `take_tray_actions` 消费，
+        // 若窗口已存在则由下方事件唤醒消费，且 `take_actions` 原子清空队列避免重复执行。
         app.state::<TrayState>()
             .pending
             .lock()
@@ -188,7 +247,17 @@ mod native {
             SHOW => show_main_window(app),
             HIDE => {
                 if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
-                    let _ = window.hide();
+                    let exiting = app.state::<TrayState>().exiting.load(Ordering::Relaxed);
+                    // 开启“最小化到托盘”时直接销毁主窗口以释放 WebKitWebProcess，
+                    // 进程由 `on_run_event` 拦截 `ExitRequested` 保持托盘驻留；
+                    // 关闭该开关时仅隐藏窗口，避免点“隐藏主窗口”误退出进程。
+                    if !exiting && can_minimize_to_tray(app) {
+                        if window.destroy().is_err() {
+                            let _ = window.hide();
+                        }
+                    } else {
+                        let _ = window.hide();
+                    }
                 }
             }
             SYNC => dispatch(app, TrayAction::OpenSync),
@@ -207,7 +276,7 @@ mod native {
     }
 
     pub(crate) fn on_window_event(window: &Window, event: &WindowEvent) {
-        let WindowEvent::CloseRequested { api, .. } = event else {
+        let WindowEvent::CloseRequested { .. } = event else {
             return;
         };
         let app = window.app_handle();
@@ -215,22 +284,101 @@ mod native {
         if window.label() != MAIN_WINDOW || tray.exiting.load(Ordering::Relaxed) {
             return;
         }
-        // 设置即时读盘。托盘初始化失败时保留正常退出路径，避免窗口无法找回。
+        // 开启最小化到托盘且托盘可用时，不拦截关闭请求，允许销毁主窗口以彻底释放 WebView 内存；
+        // 随后的 `RunEvent::ExitRequested` 会阻止进程退出，仅保留轻量托盘驻留。
+        // 托盘初始化失败或未开启该开关时，直接标记退出并干净结束进程。
         let minimize =
             store::load_hub(&app.state::<AppState>().ctx).is_ok_and(|hub| hub.minimize_to_tray);
-        if minimize && app.tray_by_id(TRAY_ID).is_some() && window.hide().is_ok() {
-            api.prevent_close();
-        } else {
+        let tray_available = app.tray_by_id(TRAY_ID).is_some();
+        if !should_keep_alive_on_close(false, minimize, tray_available) {
             tray.exiting.store(true, Ordering::Relaxed);
             app.exit(0);
         }
     }
 
+    /// 应用运行事件钩子：主窗口销毁进入托盘驻留时阻止进程退出。
+    pub(crate) fn on_run_event(app: &AppHandle, event: &RunEvent) {
+        let RunEvent::ExitRequested { code, api, .. } = event else {
+            return;
+        };
+        let exiting = app.state::<TrayState>().exiting.load(Ordering::Relaxed);
+        let minimize =
+            store::load_hub(&app.state::<AppState>().ctx).is_ok_and(|hub| hub.minimize_to_tray);
+        let tray_available = app.tray_by_id(TRAY_ID).is_some();
+        if should_prevent_exit(*code, exiting, minimize, tray_available) {
+            api.prevent_exit();
+        }
+    }
+
     #[cfg(test)]
     mod tests {
+        use tauri::utils::config::WindowConfig;
+
         use crate::model::{HubConfig, ProfilePreset};
 
-        use super::{menu_labels, scene_items, AppLocale, SceneItem};
+        use super::{
+            main_window_config, menu_labels, scene_items, should_keep_alive_on_close,
+            should_prevent_exit, AppLocale, SceneItem, TrayAction, TrayState,
+        };
+
+        #[test]
+        fn close_and_exit_policy_matrix() {
+            // 仅在未退出、开启最小化到托盘且托盘可用时，关闭窗口保持托盘驻留。
+            assert!(should_keep_alive_on_close(false, true, true));
+            assert!(!should_keep_alive_on_close(true, true, true));
+            assert!(!should_keep_alive_on_close(false, false, true));
+            assert!(!should_keep_alive_on_close(false, true, false));
+
+            // 仅在窗口全部销毁引发的隐式退出（code == None）且满足驻留条件时阻止退出。
+            assert!(should_prevent_exit(None, false, true, true));
+            // 托盘“退出”菜单或显式 app.exit(0) 绝不能被拦截。
+            assert!(!should_prevent_exit(Some(0), false, true, true));
+            assert!(!should_prevent_exit(Some(0), true, true, true));
+            assert!(!should_prevent_exit(None, true, true, true));
+            // 未开启最小化到托盘或托盘初始化失败时放行退出。
+            assert!(!should_prevent_exit(None, false, false, true));
+            assert!(!should_prevent_exit(None, false, true, false));
+        }
+
+        #[test]
+        fn main_window_config_prefers_main_label_and_falls_back_to_first() {
+            assert!(main_window_config(&[]).is_none());
+
+            let first = WindowConfig {
+                label: "secondary".into(),
+                title: "Secondary".into(),
+                ..Default::default()
+            };
+            let main = WindowConfig {
+                label: "main".into(),
+                title: "Agent Loom".into(),
+                ..Default::default()
+            };
+            let both = [first.clone(), main.clone()];
+            assert_eq!(main_window_config(&both).map(|c| c.label.as_str()), Some("main"));
+
+            let only_secondary = [first];
+            assert_eq!(
+                main_window_config(&only_secondary).map(|c| c.label.as_str()),
+                Some("secondary")
+            );
+        }
+
+        #[test]
+        fn tray_state_take_actions_drains_once_without_duplicates() {
+            let state = TrayState::default();
+            {
+                let mut pending = state.pending.lock().unwrap();
+                pending.push(TrayAction::SwitchProfile { id: "work".into() });
+                pending.push(TrayAction::OpenSync);
+            }
+            let first = state.take_actions();
+            assert_eq!(first.len(), 2);
+            assert!(matches!(&first[0], TrayAction::SwitchProfile { id } if id == "work"));
+            assert!(matches!(&first[1], TrayAction::OpenSync));
+            // 再次读取（例如窗口重建后 emit 与挂载 drain 同时触发）不会重复消费。
+            assert!(state.take_actions().is_empty());
+        }
 
         #[test]
         fn empty_profiles_have_a_placeholder() {
@@ -292,7 +440,7 @@ mod native {
 }
 
 #[cfg(desktop)]
-pub(crate) use native::{on_window_event, refresh, setup, show_main_window};
+pub(crate) use native::{on_run_event, on_window_event, refresh, setup, show_main_window};
 
 #[cfg(not(desktop))]
 pub(crate) fn refresh(_app: &tauri::AppHandle) {}

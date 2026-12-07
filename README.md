@@ -30,9 +30,9 @@ Download an installer for your platform. [GitHub Releases](https://github.com/le
 
 | Platform | Installation |
 | --- | --- |
-| Debian / Ubuntu (x86-64) | Download the `.deb` and install it with `sudo apt install ./agent-loom-0.2.2-linux-x86_64.deb`. |
-| Other Linux distributions (x86-64) | Download the `.AppImage`, run `chmod +x agent-loom-0.2.2-linux-x86_64.AppImage`, and open it. |
-| Arch Linux / Manjaro (x86-64) | Download the `.pkg.tar.zst` and install it with `sudo pacman -U ./agent-loom-0.2.2-1-x86_64.pkg.tar.zst`. |
+| Debian / Ubuntu (x86-64) | Download the `.deb` and install it with `sudo apt install ./agent-loom-0.2.3-linux-x86_64.deb`. |
+| Other Linux distributions (x86-64) | Download the `.AppImage`, run `chmod +x agent-loom-0.2.3-linux-x86_64.AppImage`, and open it. |
+| Arch Linux / Manjaro (x86-64) | Download the `.pkg.tar.zst` and install it with `sudo pacman -U ./agent-loom-0.2.3-1-x86_64.pkg.tar.zst`. |
 | Windows (x64) | Run the NSIS `.exe` or the `.msi` installer. |
 | macOS | Choose the `aarch64` DMG for Apple Silicon or the `x86_64` DMG for Intel, then drag Agent Loom into `/Applications`. If macOS blocks the ad-hoc signed app (without Apple notarization), check that it came from the official release and run `xattr -cr "/Applications/Agent Loom.app"`. See [Troubleshooting](#troubleshooting). |
 

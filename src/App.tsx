@@ -71,6 +71,9 @@ export default function App() {
     }
   }, [openSync, toast, t]);
 
+  const trayHandlersRef = useRef({ openSync, switchProfile, toast });
+  trayHandlersRef.current = { openSync, switchProfile, toast };
+
   useEffect(() => {
     if (!inTauri()) return;
     let active = true;
@@ -81,19 +84,20 @@ export default function App() {
         if (!active) return;
         for (const action of await api.takeTrayActions()) {
           if (!active) return;
-          if (action.kind === "switch_profile") await switchProfile(action.id);
-          else openSync();
+          if (action.kind === "switch_profile") await trayHandlersRef.current.switchProfile(action.id);
+          else trayHandlersRef.current.openSync();
         }
-      }).catch((error: Error) => { if (active) toast("error", error.message); });
+      }).catch((error: Error) => { if (active) trayHandlersRef.current.toast("error", error.message); });
     };
-    // 先注册监听，再读取启动期间的操作，避免丢失托盘点击。
+    // 监听绑定在窗口整个生命周期，避免窗口按需重建首帧读取语言配置导致重订阅、丢失已取出的托盘动作。
+    // 先注册监听再 drain：窗口重建时由挂载 drain 消费，窗口已存在时由事件唤醒消费；后端原子清空不会重复执行。
     listen("agent-loom-tray-action", drain).then((stop) => {
       if (!active) { stop(); return; }
       unlisten = stop;
       drain();
-    }).catch((error: Error) => { if (active) toast("error", error.message); });
+    }).catch((error: Error) => { if (active) trayHandlersRef.current.toast("error", error.message); });
     return () => { active = false; unlisten?.(); };
-  }, [openSync, switchProfile, toast]);
+  }, []);
 
   const ctx: AppCtx = useMemo(
     () => ({

@@ -28,9 +28,9 @@ Agent Loom 是一个桌面工具，用来统一管理 14 款 AI 编程 Agent 的
 
 | 平台 | 安装方法 |
 | --- | --- |
-| Debian / Ubuntu（x86-64） | 下载 `.deb`，运行 `sudo apt install ./agent-loom-0.2.2-linux-x86_64.deb`。 |
-| 其他 Linux 发行版（x86-64） | 下载 `.AppImage`，运行 `chmod +x agent-loom-0.2.2-linux-x86_64.AppImage` 后打开。 |
-| Arch Linux / Manjaro（x86-64） | 下载 `.pkg.tar.zst`，运行 `sudo pacman -U ./agent-loom-0.2.2-1-x86_64.pkg.tar.zst`。 |
+| Debian / Ubuntu（x86-64） | 下载 `.deb`，运行 `sudo apt install ./agent-loom-0.2.3-linux-x86_64.deb`。 |
+| 其他 Linux 发行版（x86-64） | 下载 `.AppImage`，运行 `chmod +x agent-loom-0.2.3-linux-x86_64.AppImage` 后打开。 |
+| Arch Linux / Manjaro（x86-64） | 下载 `.pkg.tar.zst`，运行 `sudo pacman -U ./agent-loom-0.2.3-1-x86_64.pkg.tar.zst`。 |
 | Windows（x64） | 运行 NSIS `.exe` 或 `.msi` 安装包。 |
 | macOS | Apple Silicon 下载 `aarch64` 版 DMG，Intel 下载 `x86_64` 版 DMG，将 Agent Loom 拖进「应用程序」（`/Applications`）。如果系统阻止打开使用免费 Ad-hoc 签名且未经过 Apple 公证的应用，确认安装包来自官方发布页后，运行 `xattr -cr "/Applications/Agent Loom.app"` 再打开。详见[常见问题](#常见问题与安全机制)。 |
 
