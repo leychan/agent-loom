@@ -45,10 +45,11 @@ impl AppState {
     }
 
     /// 获取写锁并确保真源目录已初始化。
-    fn write(&self) -> LoomResult<std::sync::MutexGuard<'_, ()>> {
+    fn write(&self) -> LoomResult<(std::sync::MutexGuard<'_, ()>, std::fs::File)> {
         let g = self.write_lock.lock().map_err(|_| LoomError::Invalid("内部锁异常".into()))?;
+        let file = store::lock_writes(&self.ctx)?;
         store::ensure_layout(&self.ctx)?;
-        Ok(g)
+        Ok((g, file))
     }
 }
 
@@ -109,6 +110,7 @@ pub async fn webdav_pull_apply(app: AppHandle, passphrase: Option<String>, auto_
         let prepared = download.prepare(&state.ctx, auto_install_missing_skills, fingerprint.as_deref())?;
         let result = {
             let _guard = state.write_lock.lock().map_err(|_| LoomError::Invalid("内部锁异常".into()))?;
+            let _file = store::lock_writes(&state.ctx)?;
             prepared.apply(&state.ctx)?
         };
         tray::refresh(&app);

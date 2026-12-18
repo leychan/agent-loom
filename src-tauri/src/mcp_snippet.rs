@@ -145,6 +145,16 @@ pub fn import_mcp_servers(
     overwrite: bool,
 ) -> LoomResult<()> {
     let mut catalog = store::load_catalog(ctx)?;
+    merge_servers(&mut catalog, servers, overwrite)?;
+    store::save_catalog(ctx, &catalog)
+}
+
+/// 预览和写入共用同一套校验与冲突处理。
+pub(crate) fn merge_servers(
+    catalog: &mut crate::model::McpCatalog,
+    servers: BTreeMap<String, McpServer>,
+    overwrite: bool,
+) -> LoomResult<()> {
     for (name, server) in servers {
         if name.trim().is_empty() || name.trim() != name || name.chars().any(char::is_control) {
             return Err(LoomError::Invalid("请填写有效的 MCP 服务名称".into()));
@@ -168,5 +178,5 @@ pub fn import_mcp_servers(
             }
         }
     }
-    store::save_catalog(ctx, &catalog)
+    Ok(())
 }

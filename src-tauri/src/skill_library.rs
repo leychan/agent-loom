@@ -184,7 +184,7 @@ pub struct SkillInstallResult {
 
 pub(crate) struct PreparedInstall {
     temp: TempDir,
-    names: Vec<String>,
+    pub(crate) names: Vec<String>,
 }
 
 /// 只安装云端清单点名的 Skill。调用方已为目标创建同步备份。

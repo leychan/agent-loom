@@ -339,7 +339,16 @@ fn git(path: &Path, args: &[&str]) -> LoomResult<String> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-fn git_behind(path: &Path) -> LoomResult<usize> {
+fn git_behind(path: &Path, preview: bool) -> LoomResult<usize> {
+    // fetch 会改写 .git 中的引用，预览时只操作独立快照。
+    let temp;
+    let path = if preview {
+        temp = tempfile::tempdir().map_err(LoomError::io(path))?;
+        copy_dir_snapshot(path, temp.path())?;
+        temp.path()
+    } else {
+        path
+    };
     git(path, &["fetch", "--no-recurse-submodules"])?;
     let counts = git(
         path,
@@ -417,7 +426,7 @@ fn probe_skills(
         .filter(|(_, source, _)| matches!(source, Source::Git))
         .collect();
     let mut git_results: BTreeMap<_, _> =
-        remote::parallel_map(&git_candidates, |(name, _, path)| (*name, git_behind(path)))
+        remote::parallel_map(&git_candidates, |(name, _, path)| (*name, git_behind(path, staging.is_none())))
             .into_iter()
             .collect();
     candidates

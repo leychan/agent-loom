@@ -1,6 +1,6 @@
 [package]
 name = "agent-loom"
-version = "0.2.3"
+version = "0.2.4"
 description = "Agent Loom：多 AI Coding Agent 规则 / Skills / MCP 配置统一管理工具"
 authors = ["leychan"]
 license = "MIT"
@@ -16,6 +16,9 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+clap = { version = "=4.5.60", features = ["derive"] }
+fs2 = "0.4"
+regex = "1"
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }

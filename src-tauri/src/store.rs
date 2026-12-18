@@ -169,3 +169,14 @@ pub fn load_state(ctx: &LoomContext) -> LoomResult<LoomState> {
 pub fn save_state(ctx: &LoomContext, state: &LoomState) -> LoomResult<()> {
     save_json(&ctx.state_file(), state)
 }
+
+/// GUI 和 CLI 共同持有此进程间锁，文件句柄关闭时自动解锁。
+pub(crate) fn lock_writes(ctx: &LoomContext) -> LoomResult<fs::File> {
+    fs::create_dir_all(&ctx.loom_home).map_err(LoomError::io(&ctx.loom_home))?;
+    let path = ctx.loom_home.join(".write.lock");
+    let file = fs::OpenOptions::new().create(true).truncate(false).read(true).write(true)
+        .open(&path).map_err(LoomError::io(&path))?;
+    fs2::FileExt::try_lock_exclusive(&file)
+        .map_err(|_| LoomError::Conflict("另一个操作正在写入，请稍后重试".into()))?;
+    Ok(file)
+}

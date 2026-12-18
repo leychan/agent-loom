@@ -128,6 +128,10 @@ fn file_change(category: &str, ctx: &LoomContext, path: PathBuf, old: Option<&st
 
 /// 只读地计算同步计划。
 pub fn plan_sync(ctx: &LoomContext, overwrite_skill_conflicts: bool) -> LoomResult<SyncPlan> {
+    plan_selected(ctx, overwrite_skill_conflicts, None)
+}
+
+pub(crate) fn plan_selected(ctx: &LoomContext, overwrite_skill_conflicts: bool, agent: Option<AgentId>) -> LoomResult<SyncPlan> {
     let hub = store::load_hub(ctx)?;
     let common = store::load_common_rule(ctx)?;
     let overrides = store::load_overrides(ctx)?;
@@ -157,6 +161,7 @@ pub fn plan_sync(ctx: &LoomContext, overwrite_skill_conflicts: bool) -> LoomResu
     }
 
     for a in AgentId::ALL {
+        if agent.is_some_and(|id| id != a) { continue; }
         let settings = hub.agent(a);
         let paths: AgentPaths = resolve_paths(ctx, a, &settings);
         let detected = paths.detected();
@@ -383,7 +388,17 @@ pub fn apply_sync(
     expected_fingerprint: Option<&str>,
     overwrite_skill_conflicts: bool,
 ) -> LoomResult<SyncReport> {
-    let plan = plan_sync(ctx, overwrite_skill_conflicts)?;
+    apply_selected(ctx, expected_fingerprint, overwrite_skill_conflicts, None)
+}
+
+/// 按 Agent 生成计划，保留共享 Skills 目录的合并逻辑。
+pub(crate) fn apply_selected(
+    ctx: &LoomContext,
+    expected_fingerprint: Option<&str>,
+    overwrite_skill_conflicts: bool,
+    agent: Option<AgentId>,
+) -> LoomResult<SyncReport> {
+    let plan = plan_selected(ctx, overwrite_skill_conflicts, agent)?;
     if let Some(fp) = expected_fingerprint {
         if fp != plan.fingerprint {
             return Err(LoomError::Conflict(
