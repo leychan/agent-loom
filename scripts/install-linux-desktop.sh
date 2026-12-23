@@ -56,7 +56,8 @@ install -m 0644 -- "$source_icon" "$staging/icon.png"
     printf '%s\n' 'Comment[zh_CN]=统一管理多个 Agent 的规则、技能与 MCP'
     # 程序路径是独立参数，不插入 shell 脚本。也避免桌面预检查把 %% 当作文件名。
     printf 'Exec=/bin/sh -c %s agent-loom %s\n' "$(desktop_exec 'exec "$1"')" "$(desktop_exec "$binary")"
-    printf '%s\n' "Icon=$app_id" 'Terminal=false' 'Categories=Development;'
+    # StartupWMClass 与默认二进制名一致，便于 Wayland/X11 将窗口匹配到此启动项图标。
+    printf '%s\n' "Icon=$app_id" 'Terminal=false' 'Categories=Development;' 'StartupWMClass=agent-loom'
 } > "$staging/$app_id.desktop"
 chmod 0644 "$staging/$app_id.desktop"
 if command -v desktop-file-validate >/dev/null; then

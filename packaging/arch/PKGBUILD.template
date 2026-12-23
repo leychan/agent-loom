@@ -16,10 +16,11 @@ package() {
   install -Dm755 agent-loom "$pkgdir/usr/bin/agent-loom"
   install -Dm644 agent-loom.desktop "$pkgdir/usr/share/applications/agent-loom.desktop"
   local size
+  # 与 agent-loom.desktop 的 Icon=dev.leychan.agentloom 保持一致，避免前缀回退误命中 agent.svg
   for size in 32 64 128; do
-    install -Dm644 "icons/${size}x${size}.png" "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/agent-loom.png"
+    install -Dm644 "icons/${size}x${size}.png" "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/dev.leychan.agentloom.png"
   done
-  install -Dm644 icons/128x128@2x.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/agent-loom.png"
+  install -Dm644 icons/128x128@2x.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/dev.leychan.agentloom.png"
   install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

@@ -23,14 +23,23 @@ fn in_app_desktop_entry_installs_refreshes_outdated_path_and_uninstalls() {
     assert_eq!(entry.status().unwrap().status, Installation::NotInstalled);
     assert_eq!(entry.install().unwrap().status, Installation::Installed);
     let launcher = data.join("applications/agent-loom.desktop");
-    let icon = data.join("icons/hicolor/128x128/apps/agent-loom.png");
+    let icon = data.join("icons/hicolor/128x128/apps/dev.leychan.agentloom.png");
     let initial = fs::read_to_string(&launcher).unwrap();
     assert!(initial.contains(&format!("Exec=\"{}\"", old.display())));
-    assert!(initial.contains("Name=Agent Loom") && initial.contains("StartupWMClass=agent-loom"));
+    assert!(
+        initial.contains("Name=Agent Loom")
+            && initial.contains("Icon=dev.leychan.agentloom")
+            && initial.contains("StartupWMClass=agent-loom")
+    );
     assert_eq!(
         fs::read(&icon).unwrap(),
         include_bytes!("../icons/128x128.png")
     );
+    // 旧版启动项若仍写着 `Icon=agent-loom`，应视为未完成安装以便用户重新写入新图标名。
+    let legacy = initial.replace("Icon=dev.leychan.agentloom", "Icon=agent-loom");
+    fs::write(&launcher, legacy).unwrap();
+    assert_eq!(entry.status().unwrap().status, Installation::NotInstalled);
+    assert_eq!(entry.install().unwrap().status, Installation::Installed);
     let updated = DesktopEntry::new(data, new.clone());
     assert_eq!(updated.status().unwrap().status, Installation::OutdatedPath);
     assert_eq!(updated.install().unwrap().status, Installation::Installed);

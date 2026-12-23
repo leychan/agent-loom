@@ -2,7 +2,7 @@
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { CheckCircle2, FileText, Home, Info, Layers, Puzzle, RefreshCw, Server, XCircle, ArchiveRestore, Settings } from "lucide-react";
+import { CheckCircle2, FileText, Home, Info, Puzzle, RefreshCw, Server, XCircle, ArchiveRestore, Settings } from "lucide-react";
 import { AppContext, type AppCtx, type ImportBackupTab, type PageId, type Toast } from "./lib/app-context";
 import { api, inTauri } from "./lib/api";
 import { useTheme } from "./lib/theme";
@@ -131,9 +131,8 @@ export default function App() {
         {/* 左侧导航 */}
         <aside className="flex w-56 shrink-0 flex-col border-r border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950">
           <div className="flex items-center gap-2.5 px-5 py-5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-sky-500 text-white shadow">
-              <Layers className="h-5 w-5" />
-            </div>
+            {/* 与系统托盘及应用图标共用编织网格资源，避免侧边栏样式不一致 */}
+            <img src="/icon.png" alt="Agent Loom" className="h-9 w-9 shrink-0 object-contain drop-shadow-sm" />
             <div>
               <div className="text-base font-bold text-slate-800 dark:text-slate-100">Agent Loom</div>
               <div className="text-[11px] text-slate-400">{t("多 Agent 配置统一管理")}</div>

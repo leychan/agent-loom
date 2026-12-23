@@ -9,6 +9,10 @@ use crate::error::{LoomError, LoomResult};
 use crate::fsutil::{remove_path, write_bytes_atomic};
 
 const ICON: &[u8] = include_bytes!("../icons/128x128.png");
+// 使用反向域名作为图标名，避免带连字符的 `agent-loom` 在 Papirus 等图标主题下
+// 触发前缀回退（误命中 `agent.svg` 蓝色地球 `i` 图标）。
+const ICON_NAME: &str = "dev.leychan.agentloom";
+const ICON_LINE: &str = "Icon=dev.leychan.agentloom";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -51,7 +55,8 @@ impl DesktopEntry {
         self.data.join("applications/agent-loom.desktop")
     }
     fn icon(&self) -> PathBuf {
-        self.data.join("icons/hicolor/128x128/apps/agent-loom.png")
+        self.data
+            .join(format!("icons/hicolor/128x128/apps/{ICON_NAME}.png"))
     }
 
     pub fn status(&self) -> LoomResult<DesktopStatus> {
@@ -67,7 +72,9 @@ impl DesktopEntry {
                 {
                     Installation::OutdatedPath
                 }
-                Ok(_) if self.icon().is_file() => Installation::Installed,
+                Ok(entry) if self.icon().is_file() && entry.lines().any(|line| line == ICON_LINE) => {
+                    Installation::Installed
+                }
                 Ok(_) => Installation::NotInstalled,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Installation::NotInstalled,
                 Err(e) => return Err(LoomError::io(&launcher)(e)),
@@ -86,7 +93,7 @@ impl DesktopEntry {
             return Err(invalid("当前 Agent Loom 可执行文件不存在"));
         }
         let exec = self.exec_line()?;
-        let text = format!("[Desktop Entry]\nType=Application\nName=Agent Loom\nComment=统一管理多个 AI Agent 的规则、Skills 与 MCP 配置\n{exec}\nIcon=agent-loom\nTerminal=false\nCategories=Development;Utility;\nStartupWMClass=agent-loom\n");
+        let text = format!("[Desktop Entry]\nType=Application\nName=Agent Loom\nComment=统一管理多个 AI Agent 的规则、Skills 与 MCP 配置\n{exec}\n{ICON_LINE}\nTerminal=false\nCategories=Development;Utility;\nStartupWMClass=agent-loom\n");
         write_entry(&self.icon(), ICON)?;
         write_entry(&self.launcher(), text.as_bytes())?;
         self.refresh();

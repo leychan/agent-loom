@@ -207,7 +207,7 @@ Agent Loom 支持 Linux、macOS 和 Windows。下表的 `~` 表示当前用户�
 - **改路径**时，在卡片里编辑「规则文件」「Skills 目录」「MCP 配置文件」并点「保存路径」。每个字段的「恢复默认」会清空该项的自定义值，再点「保存路径」生效。`~/` 和相对路径都按本机的 Agent 主目录解析。Antigravity 已存在的附加 MCP 目标会单独显示。
 - **Skills 同步模式**有「自动（推荐）」「仅软链接」「受管复制」。前两项都会尝试建软链，失败会提示并降级复制。「自动（推荐）」会沿用已托管副本的复制方式更新，选「受管复制」则始终分发独立副本。模式变更后可打开同步预览看受影响的技能。
 - 「关闭窗口时最小化到系统托盘」默认开启，改动立即保存到本机。
-- **Linux 桌面快捷方式**卡片会显示当前可执行文件。点「安装到应用菜单」后，启动项指向这份文件。移动可执行文件后，从新位置运行应用再点「更新路径」。点「卸载快捷方式」可移除菜单入口和图标。两者位于 `$XDG_DATA_HOME` 下的 `applications/agent-loom.desktop` 和 `icons/hicolor/128x128/apps/agent-loom.png`，该目录默认是 `~/.local/share/`。也可在已有 release 后从仓库根目录运行 `bash scripts/install-linux-desktop.sh`，脚本会把二进制复制到用户数据目录，并建立 `applications/dev.leychan.agentloom.desktop`。
+- **Linux 桌面快捷方式**卡片会显示当前可执行文件。点「安装到应用菜单」后，启动项指向这份文件。移动可执行文件后，从新位置运行应用再点「更新路径」。点「卸载快捷方式」可移除菜单入口和图标。两者位于 `$XDG_DATA_HOME` 下的 `applications/agent-loom.desktop` 和 `icons/hicolor/128x128/apps/dev.leychan.agentloom.png`，该目录默认是 `~/.local/share/`。也可在已有 release 后从仓库根目录运行 `bash scripts/install-linux-desktop.sh`，脚本会把二进制复制到用户数据目录，并建立 `applications/dev.leychan.agentloom.desktop`。
 
 ### 主题与语言
 
